@@ -109,10 +109,6 @@ def finished_run(tmp_path_factory: pytest.TempPathFactory, run_gnrs: RunGnrs) ->
 def run_copy(finished_run: Path, tmp_path: Path) -> Path:
     workdir = tmp_path / "run"
     shutil.copytree(finished_run, workdir)
-    # A run resumes only in its own directory; make the copy look like one
-    restart_file = workdir / "restart.json"
-    text = restart_file.read_text().replace(str(finished_run), str(workdir))
-    restart_file.write_text(text)
     return workdir
 
 

@@ -12,20 +12,37 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import argparse
+import fcntl
+import json
 import logging
 import os
+import shlex
+import socket
+import sys
 import time
+from contextlib import suppress
 
 from mpi4py import MPI
 
 import gnrs.output as gout
 import gnrs.parallel as gp
+from gnrs import __version__
 from gnrs.core import folders
 from gnrs.core.logging import GenarrisLogger
-from gnrs.core.registry import resolve_tasks
-from gnrs.core.restart import Restart, RestartError
+from gnrs.core.registry import (
+    WorkflowError,
+    check_workflow,
+    gpu_tasks,
+    not_a_task,
+    resolve_tasks,
+)
+from gnrs.core.restart import RESTART_FILE, Restart, RestartError
 from gnrs.gnrsutil.core import check_if_exp_found
-from gnrs.parser import UserSettingsParser, UserSettingsSanityChecker
+from gnrs.parser import UserSettingsParser
+from gnrs.parser.parser import apply_overrides, parse_value
+
+# Task types after which the pool is searched for the experimental structure
+_POOL_LEVEL = ("dedup", "filter", "window", "rank", "ap_", "kmeans_")
 
 
 class Genarris:
@@ -44,14 +61,20 @@ class Genarris:
         self.seed = args.seed
         self.restart = args.restart
         self.overwrite = args.overwrite
+        self.until = args.until
+        self.from_task = args.from_task
 
         self._mpi_init()
         self._log_init()
-        self._output_init()
         self._gnrs_info_init()
         self._config_init(args)
-        tasks = self.config.get("workflow", {}).get("tasks", [])
-        self.task_specs = resolve_tasks(tasks)
+        self._lock_init()
+        self._output_init()
+        self.logger.info(
+            f"Host {socket.gethostname()}, SLURM job "
+            f"{os.environ.get('SLURM_JOB_ID')}: {shlex.join(sys.argv)}"
+        )
+        self.task_specs = resolve_tasks(self.config["workflow"]["tasks"])
         self.restart_manager = Restart(self.comm, self.config, self.gnrs_info)
         if self.restart:
             self.attempt_restart()
@@ -93,35 +116,115 @@ class Genarris:
 
     def _output_init(self) -> None:
         """
-        Initialize output system and display welcome message.
+        Display the welcome message and the validated config.
         """
         gout.welcome_message()
+        gout.print_title("Parsing User Config File")
+        gout.emit(f"Reading {self.config_path}.")
+        for message in self.config_warnings:
+            gout.warning(message)
+        gout.print_configs(self.config)
 
     def _config_init(self, args: argparse.Namespace) -> None:
         """
-        Parse configuration settings from input file.
-        """
+        Parse and validate the config file. Collective: the master rank
+        parses, every rank gets the config or raises the same error.
 
+        Raises:
+            WorkflowError: If the file cannot be read or the workflow is invalid.
+        """
         self.config_path = os.path.abspath(args.config)
         self.gnrs_info["config_path"] = self.config_path
 
-        # Parse Config file
-        gout.print_title("Parsing User Config File")
-        gout.emit(f"Reading {self.config_path}.")
-        # parse config file
+        config, warnings, error, gpu, overrides = {}, [], None, [], {}
         if self.is_master:
-            parser = UserSettingsParser(self.config_path)
-            config = parser.load_config()
+            try:
+                config = UserSettingsParser(self.config_path).load_config()
+                overrides = self._overrides(args.set)
+                apply_overrides(config, overrides)
+                specs, _, warnings = check_workflow(
+                    config, self.until, self.size, restart=self.restart
+                )
+                ids = [spec.instance_id for spec in specs]
+                if self.from_task is not None and self.from_task not in ids:
+                    raise WorkflowError(not_a_task("--from", self.from_task, ids))
+                gpu = gpu_tasks(config, specs)
+            except Exception as exc:
+                self.logger.debug("config check failed", exc_info=True)
+                error = str(exc)
+        config, warnings, error, gpu, overrides = self.comm.bcast(
+            (config, warnings, error, gpu, overrides), root=0
+        )
+        if error is not None:
+            raise WorkflowError(error)
+        self.gnrs_info["set_overrides"] = overrides
+        if gpu:
+            import torch
 
-            # Update log level
-            new_level = config["master"]["log_level"]
-            self.Genlogger.reset_loglevel(new_level)
-            UserSettingsSanityChecker(config)
-            self.config.update(config)
+            if not self.comm.allreduce(torch.cuda.is_available(), MPI.LOR):
+                raise WorkflowError(f"{gpu[0]} needs a GPU; none visible.")
+        self.config = config
+        self.config_warnings = warnings
+        if self.is_master:
+            self.Genlogger.reset_loglevel(config["master"]["log_level"])
 
-        # Broadcast settings to all processes
-        self.config = self.comm.bcast(self.config, root=0)
-        gout.print_configs(self.config)
+    def _overrides(self, flags: list[str]) -> dict:
+        """
+        ``--set`` overrides as ``{"section.key": value}``: the ones the
+        previous run stored (on --restart) updated by the flags of this run.
+
+        Raises:
+            WorkflowError: If a flag is not ``SECTION.KEY=VALUE``.
+        """
+        overrides = {}
+        if self.restart:
+            with (
+                suppress(OSError, ValueError, KeyError),
+                open(os.path.join(self.work_dir, RESTART_FILE)) as rfile,
+            ):
+                overrides = json.load(rfile)["gnrs_info"].get("set_overrides", {})
+        for flag in flags:
+            key, sep, value = flag.partition("=")
+            if not sep or "." not in key:
+                raise WorkflowError(f"--set {flag}: expected SECTION.KEY=VALUE.")
+            overrides[key] = parse_value(value)
+        return overrides
+
+    def _lock_init(self) -> None:
+        """
+        Hold ``.gnrs.lock`` in the run directory for the life of the process
+        on the master rank (the OS releases it on exit). Collective.
+
+        Raises:
+            WorkflowError: If another run holds it.
+        """
+        error = None
+        if self.is_master:
+            path = os.path.join(self.work_dir, ".gnrs.lock")
+            self._lock = open(path, "a+")
+            try:
+                fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self._lock.seek(0)
+                error = (
+                    "Another Genarris run holds this directory "
+                    f"({self._lock.read().strip()})"
+                )
+            except OSError as exc:
+                gout.warning(
+                    f"Cannot lock {path}: {exc}. The run continues without the lock."
+                )
+            else:
+                self._lock.truncate(0)
+                self._lock.write(
+                    f"job {os.environ.get('SLURM_JOB_ID', 'none')} on "
+                    f"{socket.gethostname()}, started "
+                    f"{time.strftime('%Y-%m-%d %H:%M:%S')}"
+                )
+                self._lock.flush()
+        error = self.comm.bcast(error, root=0)
+        if error is not None:
+            raise WorkflowError(error)
 
     def _gnrs_info_init(self) -> None:
         """
@@ -141,6 +244,7 @@ class Genarris:
         self.gnrs_info["size"] = self.size
         self.gnrs_info["restart"] = self.restart
         self.gnrs_info["seed"] = self.seed
+        self.gnrs_info["version"] = __version__
 
     def attempt_restart(self) -> None:
         """
@@ -150,7 +254,7 @@ class Genarris:
             RestartError: If no restart file exists in the current directory.
         """
         gout.print_title("Restarting Genarris")
-        discarded = self.restart_manager.load()
+        discarded = self.restart_manager.load(self.from_task)
         if discarded is None:
             raise RestartError(
                 "--restart was requested, but no restart file was found at "
@@ -242,18 +346,27 @@ class Genarris:
 
         for spec in task_specs:
             if not self.restart_manager.is_task_completed(spec.instance_id):
-                spec.cls(
+                task = spec.cls(
                     self.comm,
                     self.config,
                     self.gnrs_info,
                     *spec.extra_args,
                     instance_id=spec.instance_id,
-                ).run()
+                )
+                task.run()
                 self.restart_manager.write()
-                check_if_exp_found(self.config, self.gnrs_info)
+                if spec.task_type.startswith(_POOL_LEVEL):
+                    check_if_exp_found(self.config, task)
             else:
                 self.logger.info(
                     f"{spec.instance_id} task was completed before restart"
                 )
                 gout.skip_task(spec.instance_id)
             self.Genlogger.sync()
+            if spec.instance_id == self.until:
+                gout.emit(
+                    f"Stopped after task {spec.instance_id} (--until). Resume "
+                    f"with: gnrs -c {os.path.relpath(self.config_path)} --restart"
+                )
+                return
+        gout.emit("All tasks completed successfully.\nHave a nice day! :-)")

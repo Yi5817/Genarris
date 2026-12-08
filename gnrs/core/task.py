@@ -19,6 +19,7 @@ from mpi4py import MPI
 
 import gnrs.output as gout
 from gnrs.core import folders
+from gnrs.core.registry import WorkflowError, merge_settings, resolve_tasks
 from gnrs.parallel.io import read_parallel, write_parallel
 from gnrs.parallel.structs import DistributedStructs
 
@@ -82,21 +83,23 @@ class TaskABC(abc.ABC):
         self.analyze()
         self.finalize()
 
-    def _merge_config(self, task_type: str, instance_id: str) -> dict:
+    def settings(self, section: str) -> dict:
         """
-        Merge base task-type config with per-instance overrides.
+        Settings of one section this task reads, with its instance overrides.
 
         Args:
-            task_type: Task type name (e.g. "dedup").
-            instance_id: This run's unique instance ID (e.g. "dedup_2").
-
-        Returns:
-            Merged settings dictionary.
+            section: A method section of the task, e.g. ``bfgs`` or ``uma``.
         """
-        base = self.config.get(task_type, {}).copy()
-        if instance_id != task_type:
-            base.update(self.config.get(instance_id, {}))
-        return base
+        specs = resolve_tasks(self.config["workflow"]["tasks"])
+        spec = next(s for s in specs if s.instance_id == self._active_instance_id)
+        return merge_settings(self.config, spec, section)
+
+    def pool_is_periodic(self) -> bool:
+        """
+        Whether every structure of the pool is a crystal. Collective.
+        """
+        periodic = all(x.pbc.all() for x in self.structs.values())
+        return self.comm.allreduce(periodic, MPI.LAND)
 
     @abc.abstractmethod
     def initialize(self, task_name: str, title: str) -> None:
@@ -122,6 +125,8 @@ class TaskABC(abc.ABC):
         self.gnrs_info[instance_id] = {
             "start_time": self.start_time,
             "status": "running",
+            "job_id": os.environ.get("SLURM_JOB_ID"),
+            "size": self.size,
             "struct_dir": self.struct_dir,
             "struct_path": self.struct_path,
             "calc_dir": self.calc_dir,
@@ -198,8 +203,17 @@ class TaskABC(abc.ABC):
     @abc.abstractmethod
     def collect_results(self) -> None:
         """
-        Collect and save the results of the task.
+        Collect and save the results of the task. Collective.
+
+        Raises:
+            WorkflowError: If no structure is left on any rank. The task stays
+                pending, so its settings can be changed and the run restarted.
         """
+        if DistributedStructs(self.structs).get_num_structs() == 0:
+            raise WorkflowError(
+                f"{self._active_instance_id} left no structures; "
+                "change its settings and rerun"
+            )
         write_parallel(self.struct_path, self.structs)
 
     @abc.abstractmethod

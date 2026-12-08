@@ -25,6 +25,7 @@ import gnrs.parallel as gp
 from gnrs.core.cluster import ClusterABC
 
 logger = logging.getLogger(__name__)
+IDS_DTYPE = "<U16"
 
 
 class APCluster(ClusterABC):
@@ -114,7 +115,7 @@ class APCluster(ClusterABC):
 
             ids_array = np.array(
                 [_id for sublist in all_ids if sublist is not None for _id in sublist],
-                dtype="<U15",
+                dtype=IDS_DTYPE,
             )
 
             # Reuse cached files only if they were built from the same
@@ -179,14 +180,14 @@ class APCluster(ClusterABC):
             if not use_cache:
                 gout.emit(f"Creating IDs file: {self.ids_file}")
                 self.ids = np.memmap(
-                    self.ids_file, dtype="<U15", mode="w+", shape=ids_array.shape
+                    self.ids_file, dtype=IDS_DTYPE, mode="w+", shape=ids_array.shape
                 )
                 self.ids[:] = ids_array[:]
                 self.ids.flush()
             else:
                 gout.emit(f"Loading IDs file: {self.ids_file}")
                 self.ids = np.memmap(
-                    self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+                    self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
                 )
             del ids_array
             del all_ids
@@ -209,11 +210,11 @@ class APCluster(ClusterABC):
                 shape=(n_samples, n_samples),
             )
             self.ids = np.memmap(
-                self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+                self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
             )
         elif not self.is_master:
             self.ids = np.memmap(
-                self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+                self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
             )
 
         # Preference range: compute on rank 0 only, then broadcast to all.
@@ -416,7 +417,7 @@ class APCluster(ClusterABC):
             return False
 
         cached_ids = np.memmap(
-            self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+            self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
         )
         return bool(np.array_equal(cached_ids, ids_array))
 

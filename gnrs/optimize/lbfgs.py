@@ -49,18 +49,15 @@ class LBFGSOptimizer(GeometryOptimizerABC):
         """
         # Assign the calculator to the structure
         xtal.calc = self.energy_calc
-        if self.fix_sym:
+        if self.fix_sym and xtal.pbc.all():
             xtal.set_constraint(FixSymmetry(xtal))
-        if self.cell_opt:
+        if self.cell_opt and xtal.pbc.all():
             ecf = FrechetCellFilter(xtal)
             dyn = LBFGS(ecf, master=True, logfile="lbfgs.log", **self.tsk_set)
         else:
             dyn = LBFGS(xtal, master=True, logfile="lbfgs.log", **self.tsk_set)
 
-        try:
-            self.converged = dyn.run(fmax=self.fmax, steps=self.steps)
-        except Exception:
-            self.converged = False
+        self.converged = dyn.run(fmax=self.fmax, steps=self.steps)
         # Remove the constraints
         if self.fix_sym:
             del xtal.constraints
@@ -70,10 +67,5 @@ class LBFGSOptimizer(GeometryOptimizerABC):
         Update the optimizer with the new structure.
         """
         super().update(xtal)
-        try:
-            xtal.info[f"{self.opt_name}_{self.energy_method}"] = (
-                xtal.get_potential_energy()
-            )
-        except:
-            xtal.info[f"{self.opt_name}_{self.energy_method}"] = 0
+        xtal.info[f"{self.opt_name}_{self.energy_method}"] = xtal.get_potential_energy()
         xtal.info[self.opt_name] = "converged" if self.converged else "unconverged"

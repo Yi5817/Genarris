@@ -15,7 +15,9 @@ import json
 import logging
 import os
 from ast import literal_eval
+from collections.abc import Iterable
 from configparser import ConfigParser
+from functools import cache
 from importlib.resources import files
 
 import yaml
@@ -38,7 +40,6 @@ class UserSettingsParser:
         logger.debug("Parsing Genarris input file")
         self.config_path = config_path
         self.config = {}
-        self.defaults_dict = {}
 
         if not os.path.exists(self.config_path):
             raise FileNotFoundError(
@@ -73,7 +74,12 @@ class UserSettingsParser:
                 "File extension should be json/yaml/yml/conf/ini"
             )
 
-        self.update_settings_with_defaults()
+        self.config = {
+            section: {
+                str(option).lower(): value for option, value in (options or {}).items()
+            }
+            for section, options in self.config.items()
+        }
         return self.config
 
     def load_settings_config_parser(self) -> dict:
@@ -84,7 +90,7 @@ class UserSettingsParser:
             Dictionary containing parsed settings
         """
         settings_dict: dict = {}
-        config = ConfigParser()
+        config = ConfigParser(inline_comment_prefixes=(";", "#"))
         # Read config
         with open(self.config_path) as config_file:
             config.read_file(config_file)
@@ -93,11 +99,7 @@ class UserSettingsParser:
         for section in config.sections():
             section_dict = {}
             for option in config.options(section):
-                option_val = config.get(section, option)
-                try:
-                    section_dict[option] = literal_eval(option_val)
-                except (SyntaxError, ValueError):
-                    section_dict[option] = option_val
+                section_dict[option] = parse_value(config.get(section, option))
             settings_dict[section] = section_dict
 
         return settings_dict
@@ -122,48 +124,54 @@ class UserSettingsParser:
         with open(self.config_path) as config_file:
             return yaml.safe_load(config_file)
 
-    def _load_defaults(self) -> dict:
-        """
-        Load default settings from package defaults.yaml.
 
-        Returns:
-            Dictionary containing default settings
-        """
-        logger.debug("Loading defaults.yaml")
-        defaults_text = files("gnrs.parser").joinpath("defaults.yaml").read_text()
-        return yaml.safe_load(defaults_text)
+def parse_value(text: str) -> object:
+    """
+    Value of one INI option or ``--set`` flag: a Python literal, else a
+    boolean word, else the raw string.
+    """
+    try:
+        return literal_eval(text)
+    except (SyntaxError, ValueError):
+        return ConfigParser.BOOLEAN_STATES.get(text.lower(), text)
 
-    def update_settings_with_defaults(self) -> None:
-        """
-        Update user settings with default values where not specified.
-        """
-        logger.debug("Adding defaults to user settings")
-        self.defaults_dict = self._load_defaults()
 
-        for section, default_options in self.defaults_dict.items():
-            user_options = self.config.get(section, {})
+def apply_overrides(config: dict, overrides: dict) -> None:
+    """
+    Apply ``--set`` overrides, ``{"section.key": value}``, to the config.
+    """
+    for key, value in overrides.items():
+        section, _, option = key.partition(".")
+        config.setdefault(section, {})[option] = value
 
-            if not user_options:
-                continue
 
-            for option, default_value in default_options.items():
-                if option not in user_options and default_value != "required":
-                    self.config[section][option] = default_value
-                    logger.debug(
-                        f"Defaulting option '{option}' in section '{section}' "
-                        f"to '{default_value}'."
-                    )
+@cache
+def load_defaults() -> dict:
+    """
+    Load the default settings from the package ``defaults.yaml``.
+    """
+    return yaml.safe_load(files("gnrs.parser").joinpath("defaults.yaml").read_text())
 
-    def _check_for_unavailable_options(self) -> None:
-        """
-        Check for any options in user settings that aren't in defaults.
-        """
-        for section, user_options in self.config.items():
-            if section not in self.defaults_dict:
-                continue
 
-            default_options = self.defaults_dict[section]
-            for option in user_options:
-                if option not in default_options:
-                    logger.error(f"{option} is not an available option")
-                    raise ValueError("Unavailable option")
+def fill_defaults(config: dict, sections: Iterable[str]) -> dict:
+    """
+    Fill the defaults into the sections the run reads and into every section
+    the user wrote, creating missing sections. ``null`` keys are not written:
+    the code that reads them supplies the default.
+
+    Args:
+        config: Parsed config, updated in place.
+        sections: Sections the tasks of the workflow read.
+
+    Returns:
+        The defaults, by section.
+    """
+    defaults = load_defaults()
+    for section in dict.fromkeys((*sections, *config)):
+        if section not in defaults:
+            continue
+        options = config.setdefault(section, {})
+        for option, value in defaults[section].items():
+            if option not in options and value not in ("required", None):
+                options[option] = value
+    return defaults

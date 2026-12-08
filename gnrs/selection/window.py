@@ -75,7 +75,7 @@ class WINDOWSelection(SelectionABC):
         sel_xtals = []
         for idx in range(self.n_clusters):
             clst_structs = self.get_energy(idx)
-            clst_structs = self.get_range_allranks(clst_structs)
+            clst_structs = self.get_window_across_ranks(clst_structs)
             sel_xtals.extend(clst_structs)
 
         logger.info(f"Total selected structures: {len(sel_xtals)}")

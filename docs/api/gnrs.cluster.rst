@@ -25,17 +25,3 @@ gnrs.cluster.kmeans
 .. automodule:: gnrs.cluster.kmeans
    :members:
    :show-inheritance:
-
-gnrs.cluster.selection.center
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: gnrs.cluster.selection.center
-   :members:
-   :show-inheritance:
-
-gnrs.cluster.selection.window
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: gnrs.cluster.selection.window
-   :members:
-   :show-inheritance:

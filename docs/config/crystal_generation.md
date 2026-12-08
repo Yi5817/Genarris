@@ -33,7 +33,6 @@ lattice_angle_std       = 8
 `sr` : `float` | default = `0.95`.
 : Specific radius proportion. The close-contact cutoff is this fraction of the
   sum of atomic van der Waals radii.
-  Also accepted as `specific_radius_proportion`.
 
 `max_attempts_per_spg` : `int` | default = `10000000`.
 : Maximum random attempts per space group before giving up.
@@ -52,16 +51,15 @@ lattice_angle_std       = 8
 
 `ucv_mean` : `str` | `float` | default = `predict`.
 : Mean unit cell volume in $\mathrm{\AA}^3$. Set to `predict` to use the built-in PyMoVE
-  ML model. Also accepted as `unit_cell_volume_mean`.
+  ML model.
 
 `ucv_std` : `float` | default = `0.05`.
 : Standard deviation of the volume distribution, as a fraction of `ucv_mean`.
-  Also accepted as `unit_cell_volume_std`.
 
 `ucv_mult` : `float` | default = `1.5`.
 : Multiplier for the predicted unit cell volume. `1.0` uses the raw
   prediction. Larger values produce larger cells; subsequent rigid press
-  compresses them. Also accepted as `volume_mult`.
+  compresses them.
 
 `max_attempts_per_volume` : `int` | default = `10000`.
 : Maximum attempts per volume point.

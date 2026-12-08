@@ -140,20 +140,25 @@ class DistributedStructs:
             ptype: Get property from either 'info' or 'method'
 
         Returns:
-            Dictionary with statistics on master rank, None on other ranks
+            Dictionary with statistics on master rank, None on other ranks.
+            Structures without the property are skipped and counted under
+            ``Missing``.
         """
         prpty_list = self.collect_property(prpty, ptype)
 
         if not gp.is_master:
             return None
 
-        prpty_array = np.array(prpty_list)
+        prpty_array = np.array([p for p in prpty_list if p is not None], dtype=float)
         stats = {
             "Minimum": np.min(prpty_array),
             "Maximum": np.max(prpty_array),
             "Average": np.average(prpty_array),
             "Std": np.std(prpty_array),
         }
+        n_missing = len(prpty_list) - len(prpty_array)
+        if n_missing:
+            stats["Missing"] = n_missing
         return stats
 
     def find_spg(self, tol: float = 0.001) -> None:

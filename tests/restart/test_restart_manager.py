@@ -354,10 +354,22 @@ def test_load_without_file_returns_none(tmp_path: Path) -> None:
     assert _manager(tmp_path).load() is None
 
 
-def test_moved_run_directory_is_refused(tmp_path: Path) -> None:
-    _write(tmp_path, _saved(), gnrs_info={"work_dir": "/old/run"})
-    with pytest.raises(RestartError, match="made in /old/run.*--overwrite"):
-        _manager(tmp_path).load()
+def test_moved_run_directory_rebases_the_saved_paths(tmp_path: Path) -> None:
+    result = tmp_path / "structures" / "generation" / "structures.json"
+    result.parent.mkdir(parents=True)
+    result.write_text("{}")
+    old = "/old/run/structures/generation/structures.json"
+    saved_info = {
+        "work_dir": "/old/run",
+        "last_struct_path": old,
+        "generation": {"status": "completed", "results": old},
+    }
+    _write(tmp_path, _saved(), gnrs_info=saved_info)
+    manager = _manager(tmp_path)
+    assert manager.load() == []
+    assert manager.gnrs_info["work_dir"] == str(tmp_path)
+    assert manager.gnrs_info["last_struct_path"] == str(result)
+    assert manager.gnrs_info["generation"]["results"] == str(result)
 
 
 def test_load_rejects_file_of_older_release(tmp_path: Path) -> None:

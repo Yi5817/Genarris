@@ -104,4 +104,4 @@ def test_asu_generation_workflow(
     )
     proc = run_gnrs(tmp_path, "--overwrite")
     assert proc.returncode != 0
-    assert "generated no structures" in proc.stdout + proc.stderr
+    assert "asu_generation left no structures" in proc.stdout + proc.stderr

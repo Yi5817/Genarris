@@ -15,6 +15,7 @@ __group__ = "https://www.noamarom.com/"
 
 import abc
 import logging
+import math
 from collections import deque
 from collections.abc import Callable, Collection
 from typing import Any
@@ -22,6 +23,7 @@ from typing import Any
 from ase import Atoms
 from mpi4py import MPI
 
+import gnrs.output as gout
 from gnrs.core.gpu import TAG_SHUTDOWN, TAG_WORK_DATA, TAG_WORK_RESULT, GPUDeviceManager
 
 logger = logging.getLogger(__name__)
@@ -104,6 +106,28 @@ class EnergyCalculatorABC(abc.ABC):
         self.compute(xtal)
         self.finalize()
 
+    def _try_run(self, name: str, xtal: Atoms) -> bool:
+        """
+        Run one structure; a raised exception or a non-finite energy is a
+        failure, logged with the structure name.
+
+        Args:
+            name: Structure ID
+            xtal: Crystal structure
+
+        Returns:
+            True if the energy was computed.
+        """
+        try:
+            self.run(xtal)
+            energy = xtal.info[self.energy_name]
+            if not math.isfinite(energy):
+                raise ValueError(f"energy is {energy}")
+        except Exception as exc:
+            logger.warning("Energy calculation failed for %s: %s", name, exc)
+            return False
+        return True
+
     def run_batch(
         self,
         structs: dict[str, Atoms],
@@ -111,7 +135,9 @@ class EnergyCalculatorABC(abc.ABC):
         done: Collection[str] = (),
     ) -> None:
         """
-        Run energy calculations on a batch of structures.
+        Run energy calculations on a batch of structures. Structures whose calculation
+        failed are removed from ``structs`` and counted; they are not reported
+        to ``on_structure_done``.
 
         Args:
             structs: structure dictionary
@@ -122,19 +148,29 @@ class EnergyCalculatorABC(abc.ABC):
                 restored from a checkpoint); they are skipped
         """
         if self._dft_serial_mode:
-            self._serial_dft_batch(structs, on_structure_done, done)
+            failed = self._serial_dft_batch(structs, on_structure_done, done)
         elif not self._use_worker_feeder:
+            failed = []
             for name, xtal in structs.items():
                 if name in done:
                     continue
-                self.run(xtal)
-                if on_structure_done is not None:
+                if not self._try_run(name, xtal):
+                    failed.append(name)
+                elif on_structure_done is not None:
                     on_structure_done(name, xtal)
         elif self._gpu_mgr.is_worker:
-            self._worker_loop(structs, on_structure_done, done)
+            failed = self._worker_loop(structs, on_structure_done, done)
         else:
-            self._feeder_loop(structs, on_structure_done, done)
+            failed = self._feeder_loop(structs, on_structure_done, done)
 
+        for name in failed:
+            del structs[name]
+        n_failed = self.comm.allreduce(len(failed))
+        if n_failed:
+            gout.warning(
+                f"{n_failed} structure(s) failed the {self.energy_name} energy "
+                "calculation and were removed. Genarris.log lists them."
+            )
         self.comm.Barrier()
 
     def _serial_dft_batch(
@@ -142,9 +178,12 @@ class EnergyCalculatorABC(abc.ABC):
         structs: dict[str, Atoms],
         on_structure_done: Callable[[str, Atoms], None] | None,
         done: Collection[str],
-    ) -> None:
+    ) -> list[str]:
         """
         Serial DFT mode: only rank 0 runs the DFT calculator.
+
+        Returns:
+            Names of this rank's structures whose calculation failed.
         """
         local_items = [(n, x) for n, x in structs.items() if n not in done]
         all_items = self.comm.gather(local_items, root=0)
@@ -158,8 +197,9 @@ class EnergyCalculatorABC(abc.ABC):
             )
             energy_map = {}
             for name, xtal in flat:
-                self.run(xtal)
-                energy_map[name] = xtal.info.get(self.energy_name, 0)
+                if not self._try_run(name, xtal):
+                    continue
+                energy_map[name] = xtal.info[self.energy_name]
                 if on_structure_done is not None:
                     on_structure_done(name, xtal)
 
@@ -168,29 +208,35 @@ class EnergyCalculatorABC(abc.ABC):
         for name, xtal in structs.items():
             if name in energy_map:
                 xtal.info[self.energy_name] = energy_map[name]
+        return [n for n, _ in local_items if n not in energy_map]
 
     def _worker_loop(
         self,
         local_structs: dict[str, Atoms],
         on_structure_done: Callable[[str, Atoms], None] | None,
         done: Collection[str],
-    ) -> None:
+    ) -> list[str]:
         """
         GPU worker: interleave local computation with feeder requests
+
+        Returns:
+            Names of this rank's structures whose calculation failed.
         """
         my_feeders = set(self._gpu_mgr.assigned_feeders())
 
         local_queue: deque[tuple[str, Atoms]] = deque(
             (name, xtal) for name, xtal in local_structs.items() if name not in done
         )
+        failed = []
 
         while local_queue or my_feeders:
             served = self._drain_feeder_requests(my_feeders)
 
             if local_queue:
                 name, xtal = local_queue.popleft()
-                self.run(xtal)
-                if on_structure_done is not None:
+                if not self._try_run(name, xtal):
+                    failed.append(name)
+                elif on_structure_done is not None:
                     on_structure_done(name, xtal)
                 continue
 
@@ -207,6 +253,7 @@ class EnergyCalculatorABC(abc.ABC):
                     status.Get_tag(),
                     my_feeders,
                 )
+        return failed
 
     def _drain_feeder_requests(self, active_feeders: set[int]) -> bool:
         """
@@ -251,10 +298,8 @@ class EnergyCalculatorABC(abc.ABC):
 
         if tag == TAG_WORK_DATA:
             name, xtal = data
-            self.initialize()
-            self.compute(xtal)
-            self.finalize()
-            energy = xtal.info.get(self.energy_name, 0)
+            # None reports a failed calculation to the feeder
+            energy = xtal.info[self.energy_name] if self._try_run(name, xtal) else None
             self.comm.send((name, energy), dest=source, tag=TAG_WORK_RESULT)
 
     def _feeder_loop(
@@ -262,22 +307,30 @@ class EnergyCalculatorABC(abc.ABC):
         local_structs: dict[str, Atoms],
         on_structure_done: Callable[[str, Atoms], None] | None,
         done: Collection[str],
-    ) -> None:
+    ) -> list[str]:
         """
         CPU feeder: delegate GPU computation to assigned worker
+
+        Returns:
+            Names of this rank's structures whose calculation failed.
         """
         worker = self._gpu_mgr.assigned_worker()
+        failed = []
 
         for name, xtal in local_structs.items():
             if name in done:
                 continue
             self.comm.send((name, xtal), dest=worker, tag=TAG_WORK_DATA)
             _, energy = self.comm.recv(source=worker, tag=TAG_WORK_RESULT)
+            if energy is None:
+                failed.append(name)
+                continue
             xtal.info[self.energy_name] = energy
             if on_structure_done is not None:
                 on_structure_done(name, xtal)
 
         self.comm.send(None, dest=worker, tag=TAG_SHUTDOWN)
+        return failed
 
     @abc.abstractmethod
     def initialize(self) -> None:

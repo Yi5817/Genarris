@@ -23,7 +23,6 @@ from sklearn.preprocessing import StandardScaler
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
-from gnrs.parallel.io import write_parallel
 
 AVAILABLE_DESCRIPTORS = ["ACSF"]
 logger = logging.getLogger(__name__)
@@ -85,7 +84,7 @@ class DescriptorEvaluationTask(TaskABC):
             Task settings dictionary
         """
         task_set = {"molecule_path": self.gnrs_info["molecule_path"]}
-        task_set.update(self._merge_config(self.task_name, self._active_instance_id))
+        task_set.update(self.settings(self.task_name))
         return task_set
 
     def print_settings(self, task_set: dict) -> None:
@@ -127,14 +126,23 @@ class DescriptorEvaluationTask(TaskABC):
 
         desc = self.desc(self.comm, task_set)
 
+        failed = []
         for _id, xtal in self.structs.items():
             try:
                 desc.run(xtal)
             except MemoryError:
+                logger.warning(f"Descriptor evaluation ran out of memory for {_id}")
                 if self.debug_mode:
                     xtal.write(f"{_id}.in", parallel=False)
-                    logger.debug(f"{_id} got MemoryError on Rank {self.rank}")
-                self.structs.pop(_id)
+                failed.append(_id)
+        for _id in failed:
+            del self.structs[_id]
+        n_failed = self.comm.allreduce(len(failed))
+        if n_failed:
+            gout.warning(
+                f"{n_failed} structure(s) ran out of memory in the descriptor "
+                "evaluation and were removed. Genarris.log lists them."
+            )
 
         # Perform PCA compression if requested
         if self.pca:
@@ -148,7 +156,7 @@ class DescriptorEvaluationTask(TaskABC):
         """
         Collect and save the results of the task.
         """
-        write_parallel(self.struct_path, self.structs)
+        super().collect_results()
 
     def analyze(self) -> None:
         """

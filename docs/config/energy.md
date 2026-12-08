@@ -17,6 +17,16 @@ model_size  = large
 `model_size` : `str` | default = `large`.
 : Model size (`small`, `medium`, `large`).
 
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`dft_mode` : `str` | default = `parallel`.
+: `parallel`: every rank evaluates its own structures. `serial`: rank 0
+  evaluates all of them.
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with extra calculator settings.
+
 ---
 
 ## `uma`
@@ -36,6 +46,16 @@ task_name   = omc
 `task_name` : `str` | default = `omc`.
 : The task specifies the level of theory/DFT calculations to emulate. See [fairchem docs](https://fair-chem.github.io/quickstart/#available-tasks).
 
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`dft_mode` : `str` | default = `parallel`.
+: `parallel`: every rank evaluates its own structures. `serial`: rank 0
+  evaluates all of them.
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with extra calculator settings.
+
 ---
 
 ## `aimnet`
@@ -50,6 +70,16 @@ model = aimnet2
 
 `model` : `str` | default = `aimnet2`.
 : AIMNet2 model name or model path.
+
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`dft_mode` : `str` | default = `parallel`.
+: `parallel`: every rank evaluates its own structures. `serial`: rank 0
+  evaluates all of them.
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with extra calculator settings.
 
 ---
 
@@ -219,6 +249,10 @@ use_slurm             = False
   SLURM node list and pin each rank to a specific host. Ignored when
   `mpi_launcher` is `srun` or `none`, or when `dft_mode` is `serial`.
 
+`timeout` : `float` | default = `None`.
+: Wall time limit in seconds per FHI-aims run. A run that exceeds it is
+  stopped and its structure dropped. `None` means no limit.
+
 ---
 
 ## `vasp`
@@ -281,6 +315,9 @@ energy_settings_path  = ./dftb_settings.json
 `energy_settings_path` : `str`.
 : Path to a JSON file with DFTB+ settings
   (passed to [`ase.calculators.dftb.Dftb`](https://docs.ase-lib.org/ase/calculators/dftb.html#dftb-calculator-class)).
+
+`dft_mode` : `str` | default = `parallel`.
+: DFT execution mode (`serial` or `parallel`). See the `aims` section above.
 
 :::{dropdown} Example `dftb_settings.json`
 :icon: file-code

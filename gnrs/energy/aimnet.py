@@ -47,11 +47,7 @@ class AIMNETEnergy(EnergyCalculatorABC):
         Compute the energy of the crystal.
         """
         xtal.calc = self.calc
-        try:
-            energy = xtal.get_potential_energy()
-        except Exception:
-            energy = 0
-        xtal.info[self.energy_name] = energy
+        xtal.info[self.energy_name] = xtal.get_potential_energy()
 
     def finalize(self) -> None:
         """

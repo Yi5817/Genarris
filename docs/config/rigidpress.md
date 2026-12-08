@@ -31,6 +31,10 @@ skip_bond_check     = True
 : Skip the covalent-bond check after the optimization. Molecules are rigid
   here, so bonds cannot change; the check costs about 0.2 s per structure.
 
+`struct_path` : `str` | default = `None`.
+: `structures.json` to read instead of the previous task's pool. Only the
+  first `rigid_press` task of the workflow reads it.
+
 ---
 
 ## `symm_rigid_press`
@@ -99,3 +103,7 @@ skip_bond_check     = True
 `skip_bond_check` : `bool` | default = `True`.
 : Skip the covalent-bond check after the optimization. Molecules are rigid
   here, so bonds cannot change.
+
+`struct_path` : `str` | default = `None`.
+: `structures.json` to read instead of the previous task's pool. Only the
+  first `symm_rigid_press` task of the workflow reads it.

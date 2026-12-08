@@ -36,3 +36,15 @@ def test_structures_json_round_trip(tmp_path: Path) -> None:
     assert {k: v for part in scattered for k, v in part.items()} == written
     sizes = [len(part) for part in scattered]
     assert max(sizes) - min(sizes) <= 1
+
+
+def test_empty_pool_writes_an_empty_file_atomically(tmp_path: Path) -> None:
+    gp.init_parallel(comm)
+    path = comm.bcast(str(tmp_path / "structures.json"), root=0)
+
+    write_parallel(path, {})
+
+    assert comm.allgather(read_parallel(path)) == [{}] * comm.Get_size()
+    if gp.is_master:
+        assert read_json(path) == {}
+        assert not Path(path + ".tmp").exists()

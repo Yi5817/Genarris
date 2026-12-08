@@ -11,15 +11,18 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-import os
+import time
+from typing import TYPE_CHECKING
 
 import numpy as np
 from ase import Atoms
 from ase.io import read
 
 import gnrs.output as gout
-from gnrs.parallel.io import read_parallel
 from gnrs.parallel.structs import DistributedStructs
+
+if TYPE_CHECKING:
+    from gnrs.core.task import TaskABC
 
 
 def eV2kJ(e: float) -> float:
@@ -81,29 +84,24 @@ def check_no_changes_in_covalent_matrix(
     return (initial_nn_matrix == final_nn_matrix).all()
 
 
-def check_if_exp_found(config: dict, gnrs_info: dict):
+def check_if_exp_found(config: dict, task: TaskABC) -> None:
     """
-    Check if experimental structure is found within the generated pool.
+    Check if the experimental structure is in the pool a task left.
+    Collective; skipped for a pool of ASUs.
 
     Args:
         config: Configuration dictionary
-        gnrs_info: Dictionary containing information about the Genarris run
+        task: The task that just completed; its structures are the pool
     """
-    if "experimental_structure" not in config:
+    if "experimental_structure" not in config or not task.pool_is_periodic():
         return
-
-    exp_path = config["experimental_structure"].get("path", None)
-    if exp_path is None:
-        raise ValueError("Experimental structure path not found in config")
-    if not os.path.exists(exp_path):
-        raise FileNotFoundError(f"Experimental structure file not found: {exp_path}")
-    exp = read(exp_path, parallel=False)
+    exp = read(config["experimental_structure"]["path"], parallel=False)
     gout.emit("Searching for Experimental structure within the pool...")
-    structs = read_parallel(gnrs_info["last_struct_path"])
-    match_list = DistributedStructs(structs).find_matches(
+    start = time.time()
+    match_list = DistributedStructs(task.structs).find_matches(
         exp, settings=config["experimental_structure"].get("settings", None)
     )
-    if match_list:
-        gout.emit("Found Experimental structure within the pool.")
-    else:
-        gout.emit("Experimental structure not found within the pool.")
+    found = "Found" if match_list else "Did not find"
+    gout.emit(
+        f"{found} the experimental structure in the pool ({time.time() - start:.1f} s)."
+    )

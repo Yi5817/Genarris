@@ -13,6 +13,7 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import copy
+import errno
 import json
 import logging
 import os
@@ -193,15 +194,18 @@ class Restart:
                 os.fsync(rfile.fileno())
             os.replace(tmp_file, self.restart_file)
         except (OSError, TypeError, ValueError) as exc:
+            hint = ""
+            if getattr(exc, "errno", None) == errno.ENOSPC:
+                hint = " Run 'lfs quota -h /ocean' to check your quota."
             gout.warning(
                 f"Could not write restart file {self.restart_file}: "
-                f"{exc}. The run continues, but restarting from this point "
-                "will not be possible."
+                f"{exc}.{hint} The run continues, but restarting from this "
+                "point will not be possible."
             )
             with suppress(OSError):
                 os.remove(tmp_file)
 
-    def load(self) -> list[str] | None:
+    def load(self, from_task: str | None = None) -> list[str] | None:
         """
         Load program state from the restart file. Collective.
 
@@ -211,6 +215,10 @@ class Restart:
         Everything is validated before anything on disk is touched; only
         then are the checkpoints of pending tasks that cannot reuse them
         discarded.
+
+        Args:
+            from_task: Instance id given with ``--from``: this task and the
+                later ones rerun, whatever their saved state.
 
         Returns:
             Instance ids of the tasks whose checkpoints were discarded, or
@@ -224,8 +232,10 @@ class Restart:
         if payload is None:
             logger.info("No restart file found")
             return None
-        self._collective(lambda: self._check_paths(payload["gnrs_info"]))
-        kept = self._apply_restart(payload)
+        payload["gnrs_info"] = self._collective(
+            lambda: self._check_paths(payload["gnrs_info"])
+        )
+        kept = self._apply_restart(payload, from_task)
         return self.discard_checkpoints([spec.instance_id for spec in kept])
 
     def _collective(self, master_func: Callable[[], T]) -> T:
@@ -309,40 +319,47 @@ class Restart:
             raise RestartError(f"Restart file {path} {_OLDER_RELEASE}")
         return data
 
-    def _check_paths(self, saved_info: dict) -> None:
+    def _check_paths(self, saved_info: dict) -> dict:
         """
-        Fail early if the run is not where the restart file says or the
-        structure file needed to resume is gone. Master rank only, so every
-        rank gets the same verdict from ``_collective``.
+        Rebase the saved paths if the run directory moved (a copied run) and
+        fail early if the structure file needed to resume is gone. Master
+        rank only, so every rank gets the same result from ``_collective``.
 
         Args:
             saved_info: The ``gnrs_info`` stored in the restart file.
 
+        Returns:
+            The saved info with every path inside the old run directory
+            pointing into the current one.
+
         Raises:
-            RestartError: If the run directory changed (the saved paths would
-                point outside it) or the last result file is missing.
+            RestartError: If the last result file is missing.
         """
-        old_work_dir = saved_info.get("work_dir")
-        if old_work_dir != self.gnrs_info["work_dir"]:
-            raise RestartError(
-                f"The previous run was made in {old_work_dir}, but this "
-                f"directory is {self.gnrs_info['work_dir']}. Move it back "
-                "to resume, or start over with --overwrite."
+        old, new = saved_info.get("work_dir"), self.gnrs_info["work_dir"]
+        if old != new:
+            text = json.dumps(saved_info, ensure_ascii=False).replace(
+                f'"{old}/', f'"{new}/'
             )
+            saved_info = json.loads(text.replace(f'"{old}"', f'"{new}"'))
+            logger.info(f"Run directory moved from {old} to {new}; paths rebased")
         last_struct = saved_info.get("last_struct_path")
         if last_struct and not os.path.isfile(last_struct):
             raise RestartError(
                 f"The structure file needed to resume ({last_struct}) no "
                 "longer exists. Start over with --overwrite."
             )
+        return saved_info
 
-    def _apply_restart(self, payload: dict) -> list[TaskSpec]:
+    def _apply_restart(
+        self, payload: dict, from_task: str | None = None
+    ) -> list[TaskSpec]:
         """
         Validate loaded restart data against the current config and apply
         it to the live gnrs_info. Touches nothing on disk.
 
         Args:
             payload: Validated restart data. Identical on all ranks.
+            from_task: See ``load``.
 
         Returns:
             The tasks whose checkpoints are kept: completed tasks and the
@@ -350,6 +367,11 @@ class Restart:
         """
         saved_config = payload["config"]
         saved_info = payload["gnrs_info"]
+
+        # Normalize the live config the way the saved one was stored
+        current_config = json.loads(json.dumps(self.config, default=_json_default))
+        saved_specs = resolve_tasks(saved_config.get("workflow", {}).get("tasks", []))
+        current_specs = resolve_tasks(current_config["workflow"]["tasks"])
 
         # Keep values that describe the current run, not the previous one
         # (the molecule files under tmp/ are recreated if they are missing)
@@ -359,20 +381,47 @@ class Restart:
             "config_path",
             "restart",
             "molecule_path",
+            "set_overrides",
+            "version",
         ):
             saved_info.pop(key, None)
+        if from_task is not None:
+            self._rewind(saved_info, saved_specs, current_specs, from_task)
         self.gnrs_info.update(saved_info)
-
-        # Normalize the live config the way the saved one was stored
-        current_config = json.loads(json.dumps(self.config, default=_json_default))
-        saved_specs = resolve_tasks(saved_config.get("workflow", {}).get("tasks", []))
-        current_specs = resolve_tasks(current_config["workflow"]["tasks"])
 
         completed = self._check_task_list(saved_specs, current_specs)
         self._check_config(saved_config, current_config, completed)
+        if from_task is not None:
+            return completed
         return completed + self._resumable(
             saved_config, current_config, saved_specs, current_specs
         )
+
+    def _rewind(
+        self,
+        saved_info: dict,
+        saved_specs: list[TaskSpec],
+        current_specs: list[TaskSpec],
+        from_task: str,
+    ) -> None:
+        """
+        Drop the saved record of ``from_task`` and of every task after it,
+        so they rerun; the result of the task before it is the input again.
+
+        Raises:
+            RestartError: If a task before ``from_task`` is not completed.
+        """
+        ids = [spec.instance_id for spec in current_specs]
+        pos = ids.index(from_task)
+        for iid in ids[:pos]:
+            if saved_info.get(iid, {}).get("status") != "completed":
+                raise RestartError(
+                    f"--from {from_task}: task {iid} before it is not completed."
+                )
+        last = saved_info[ids[pos - 1]]["results"] if pos else None
+        for iid in {*ids[pos:], *(spec.instance_id for spec in saved_specs[pos:])}:
+            saved_info.pop(iid, None)
+        saved_info["last_struct_path"] = last
 
     def _check_task_list(
         self, saved_specs: list[TaskSpec], current_specs: list[TaskSpec]
@@ -453,13 +502,21 @@ class Restart:
             )
         blocked = list(dict.fromkeys(blocked))  # sections shared by several tasks
         if blocked:
+            hint = ""
+            for spec in completed:
+                if any(diff.startswith(f"{spec.task_type}.") for diff in blocked):
+                    hint = (
+                        f" To change it for a later task, put the new value in "
+                        f"[{spec.task_type}@<label>] instead."
+                    )
+                    break
             raise RestartError(
                 "Settings the previous run depends on changed:\n    "
                 + "\n    ".join(blocked)
                 + "\nThe [master] molecule and z define the run, and the "
                 "results of completed tasks were produced with the previous "
                 "settings. Restore them to resume, or start over with "
-                "--overwrite."
+                "--overwrite." + hint
             )
         diffs = _diff_configs(saved_config, current_config)
         if diffs:

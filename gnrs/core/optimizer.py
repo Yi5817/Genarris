@@ -15,6 +15,7 @@ __group__ = "https://www.noamarom.com/"
 
 import abc
 import logging
+import math
 from collections import deque
 from collections.abc import Callable, Collection
 
@@ -114,6 +115,28 @@ class GeometryOptimizerABC(abc.ABC):
             )
         self.finalize(xtal)
 
+    def _try_run(self, name: str, xtal: Atoms) -> bool:
+        """
+        Optimize one structure; a raised exception or a non-finite energy is
+        a failure, logged with the structure name.
+
+        Args:
+            name: Structure ID
+            xtal: Crystal structure
+
+        Returns:
+            True if the optimization completed.
+        """
+        try:
+            self.run(xtal)
+            energy = xtal.info.get(f"{self.opt_name}_{self.energy_method}", 0.0)
+            if not math.isfinite(energy):
+                raise ValueError(f"energy is {energy}")
+        except Exception as exc:
+            logger.warning("Optimization failed for %s: %s", name, exc)
+            return False
+        return True
+
     def run_batch(
         self,
         structs: dict[str, Atoms],
@@ -121,7 +144,9 @@ class GeometryOptimizerABC(abc.ABC):
         done: Collection[str] = (),
     ) -> None:
         """
-        Run optimization on a batch of structures.
+        Run optimization on a batch of structures. Structures whose optimization
+        failed are removed from ``structs`` and counted; they are not reported
+        to ``on_structure_done``.
 
         Args:
             structs: structure dictionary
@@ -132,37 +157,29 @@ class GeometryOptimizerABC(abc.ABC):
                 restored from a checkpoint); they are skipped
         """
         if self._dft_serial_mode:
-            self._serial_dft_batch(structs, on_structure_done, done)
+            failed = self._serial_dft_batch(structs, on_structure_done, done)
         elif not self._use_worker_feeder:
             failed = []
             for name, xtal in structs.items():
                 if name in done:
                     continue
-                try:
-                    self.run(xtal)
-                except (ValueError, RuntimeError) as e:
-                    logger.warning(
-                        "Optimization failed for %s: %s",
-                        name,
-                        e,
-                    )
+                if not self._try_run(name, xtal):
                     failed.append(name)
-                    continue
-                if on_structure_done is not None:
+                elif on_structure_done is not None:
                     on_structure_done(name, xtal)
-            for name in failed:
-                del structs[name]
-            n_failed = self.comm.allreduce(len(failed))
-            if n_failed:
-                gout.warning(
-                    f"{n_failed} structure(s) failed optimization and were "
-                    "removed. Genarris.log lists them."
-                )
         elif self._gpu_mgr.is_worker:
-            self._worker_loop(structs, on_structure_done, done)
+            failed = self._worker_loop(structs, on_structure_done, done)
         else:
-            self._feeder_loop(structs, on_structure_done, done)
+            failed = self._feeder_loop(structs, on_structure_done, done)
 
+        for name in failed:
+            del structs[name]
+        n_failed = self.comm.allreduce(len(failed))
+        if n_failed:
+            gout.warning(
+                f"{n_failed} structure(s) failed optimization and were "
+                "removed. Genarris.log lists them."
+            )
         self.comm.Barrier()
 
     def _serial_dft_batch(
@@ -170,9 +187,12 @@ class GeometryOptimizerABC(abc.ABC):
         structs: dict[str, Atoms],
         on_structure_done: Callable[[str, Atoms], None] | None,
         done: Collection[str],
-    ) -> None:
+    ) -> list[str]:
         """
         Serial DFT mode: only rank 0 runs optimizations.
+
+        Returns:
+            Names of this rank's structures whose optimization failed.
         """
         local_items = [(n, x) for n, x in structs.items() if n not in done]
         all_items = self.comm.gather(local_items, root=0)
@@ -186,7 +206,8 @@ class GeometryOptimizerABC(abc.ABC):
             )
             results = {}
             for name, xtal in flat:
-                self.run(xtal)
+                if not self._try_run(name, xtal):
+                    continue
                 results[name] = (
                     xtal.info.copy(),
                     np.array(xtal.positions),
@@ -203,29 +224,35 @@ class GeometryOptimizerABC(abc.ABC):
                 xtal.info.update(info)
                 xtal.positions = positions
                 xtal.cell = cell
+        return [n for n, _ in local_items if n not in results]
 
     def _worker_loop(
         self,
         local_structs: dict[str, Atoms],
         on_structure_done: Callable[[str, Atoms], None] | None,
         done: Collection[str],
-    ) -> None:
+    ) -> list[str]:
         """
         GPU worker: interleave local computation with feeder requests
+
+        Returns:
+            Names of this rank's structures whose optimization failed.
         """
         my_feeders = set(self._gpu_mgr.assigned_feeders())
 
         local_queue: deque[tuple[str, Atoms]] = deque(
             (name, xtal) for name, xtal in local_structs.items() if name not in done
         )
+        failed = []
 
         while local_queue or my_feeders:
             served = self._drain_feeder_requests(my_feeders)
 
             if local_queue:
                 name, xtal = local_queue.popleft()
-                self.run(xtal)
-                if on_structure_done is not None:
+                if not self._try_run(name, xtal):
+                    failed.append(name)
+                elif on_structure_done is not None:
                     on_structure_done(name, xtal)
                 continue
 
@@ -242,6 +269,7 @@ class GeometryOptimizerABC(abc.ABC):
                     status.Get_tag(),
                     my_feeders,
                 )
+        return failed
 
     def _drain_feeder_requests(self, active_feeders: set[int]) -> bool:
         """
@@ -289,34 +317,40 @@ class GeometryOptimizerABC(abc.ABC):
 
         if tag == TAG_OPT_DATA:
             name, xtal = data
-            self.run(xtal)
-            result = (
-                name,
-                xtal.info.copy(),
-                np.array(xtal.positions),
-                np.array(xtal.cell),
-            )
-            self.comm.send(result, dest=source, tag=TAG_OPT_RESULT)
+            # None reports a failed optimization to the feeder
+            result = None
+            if self._try_run(name, xtal):
+                result = (
+                    xtal.info.copy(),
+                    np.array(xtal.positions),
+                    np.array(xtal.cell),
+                )
+            self.comm.send((name, result), dest=source, tag=TAG_OPT_RESULT)
 
     def _feeder_loop(
         self,
         local_structs: dict[str, Atoms],
         on_structure_done: Callable[[str, Atoms], None] | None,
         done: Collection[str],
-    ) -> None:
+    ) -> list[str]:
         """
         CPU feeder: delegate optimization to assigned GPU worker.
+
+        Returns:
+            Names of this rank's structures whose optimization failed.
         """
         worker = self._gpu_mgr.assigned_worker()
+        failed = []
 
         for name, xtal in local_structs.items():
             if name in done:
                 continue
             self.comm.send((name, xtal), dest=worker, tag=TAG_OPT_DATA)
-            _, info, positions, cell = self.comm.recv(
-                source=worker,
-                tag=TAG_OPT_RESULT,
-            )
+            _, result = self.comm.recv(source=worker, tag=TAG_OPT_RESULT)
+            if result is None:
+                failed.append(name)
+                continue
+            info, positions, cell = result
             xtal.info.update(info)
             xtal.positions = positions
             xtal.cell = cell
@@ -324,6 +358,7 @@ class GeometryOptimizerABC(abc.ABC):
                 on_structure_done(name, xtal)
 
         self.comm.send(None, dest=worker, tag=TAG_OPT_SHUTDOWN)
+        return failed
 
     def initialize(self) -> None:
         """

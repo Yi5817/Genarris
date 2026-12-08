@@ -58,7 +58,7 @@ class ClusterSelectionTask(TaskABC):
         self.clstr_class = f"{cluster.upper()}Cluster"
 
         self.slct_name = selection.lower()
-        self.slct_file = f"gnrs.cluster.selection.{self.slct_name}"
+        self.slct_file = f"gnrs.selection.{self.slct_name}"
         self.slct_class = f"{selection.upper()}Selection"
         self.task_name = f"{self.clstr_name}_{self.slct_name}"
 
@@ -94,21 +94,10 @@ class ClusterSelectionTask(TaskABC):
         Returns:
             Task settings dictionary
         """
-        overrides = (
-            self.config.get(self._active_instance_id, {})
-            if self._active_instance_id != self.task_name
-            else {}
-        )
-        task_set = {}
-        task_set[self.clstr_name] = {
-            **self.config.get(self.clstr_name, {}),
-            **overrides.get(self.clstr_name, {}),
+        return {
+            self.clstr_name: self.settings(self.clstr_name),
+            self.slct_name: self.settings(self.slct_name),
         }
-        task_set[self.slct_name] = {
-            **self.config.get(self.slct_name, {}),
-            **overrides.get(self.slct_name, {}),
-        }
-        return task_set
 
     def print_settings(self, task_set: dict) -> None:
         """
@@ -142,21 +131,22 @@ class ClusterSelectionTask(TaskABC):
             task_set[self.clstr_name]["n_clusters"] = int(
                 n_structs * task_set[self.clstr_name]["n_clusters"]
             )
-        # If total number of structs too low, dont cluster
+        # A pool below n_clusters is one cluster; the selection still runs
         if n_structs < task_set[self.clstr_name]["n_clusters"]:
-            gout.emit(
-                f"Total number of structures = {n_structs},"
-                f" less than number of clusters. Skipping task!"
+            gout.warning(
+                f"Total number of structures = {n_structs}, less than number "
+                "of clusters. All structures are put in one cluster."
             )
-            return
-
-        clusters_tol = task_set[self.clstr_name].get("clusters_tol", 0.5)
-        if type(clusters_tol) is float:
-            task_set[self.clstr_name]["clusters_tol"] = int(
-                clusters_tol * task_set[self.clstr_name]["n_clusters"]
-            )
-
-        self._run_cluster(task_set[self.clstr_name])
+            for xtal in self.structs.values():
+                xtal.info[self.clstr_name] = "0_center"
+            self.final_num_cluster = 1
+        else:
+            clusters_tol = task_set[self.clstr_name].get("clusters_tol", 0.5)
+            if type(clusters_tol) is float:
+                task_set[self.clstr_name]["clusters_tol"] = int(
+                    clusters_tol * task_set[self.clstr_name]["n_clusters"]
+                )
+            self._run_cluster(task_set[self.clstr_name])
         self._run_selection(task_set[self.slct_name])
         return
 
@@ -172,10 +162,11 @@ class ClusterSelectionTask(TaskABC):
         """
         dsdict = DistributedStructs(self.structs)
         n_structs = dsdict.get_num_structs()
-        vol_stat = dsdict.get_statistics("get_volume", ptype="method")
         gout.emit(f"Number of structures after selection: {n_structs}")
-        gout.emit("Unit Cell Volume Statistics")
-        gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
+        if self.pool_is_periodic():
+            vol_stat = dsdict.get_statistics("get_volume", ptype="method")
+            gout.emit("Unit Cell Volume Statistics")
+            gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
 
     def finalize(self) -> None:
         """

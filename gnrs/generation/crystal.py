@@ -251,10 +251,12 @@ class CRYSTALGenerator(GeneratorABC):
             self.generate({**task_set, "seed": seed}, asu_dir)
 
         if self.is_master:
+            header = "####### BEGIN STRUCTURE #######\n"
             with open(os.path.join(calc_dir, "geometry.out"), "w") as merged:
                 for name in sorted(asus):
                     with open(os.path.join(calc_dir, name, "geometry.out")) as part:
-                        shutil.copyfileobj(part, merged)
+                        # Parent ASU of every crystal, read back into info["asu"]
+                        merged.write(part.read().replace(header, f"{header}#asu = {name}\n"))
 
     def analyze(self, structs: dict) -> None:
         """

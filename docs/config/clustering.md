@@ -59,6 +59,19 @@ debug_mode              = False
 `debug_mode` : `bool` | default = `False`.
 : Print per-iteration AP diagnostics.
 
+`sample_fraction` : `float` | default = `1.0`.
+: Fraction of the pool that AP clusters; the rest is labelled by the nearest
+  exemplar. `1.0` clusters the whole pool.
+
+`ids_file` : `str` | default = `ids.dat`.
+: Working file with the structure ids, in the task's `tmp/` directory.
+
+`simmat_file` : `str` | default = `similarity_matrix.dat`.
+: Working file with the similarity matrix (memory-mapped).
+
+`feature_file` : `str` | default = `acsf.dat`.
+: Working file with the feature vectors (memory-mapped).
+
 ---
 
 ## `kmeans`

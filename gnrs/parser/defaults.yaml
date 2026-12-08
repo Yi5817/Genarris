@@ -1,12 +1,19 @@
 # Default configuration values for Genarris.
 #
-# Options marked "required" must be provided by the user in their config file.
+# Every key a task reads is listed here. "required" keys must be set by the
+# user; "null" keys are optional and have no default. A key that is not listed
+# is an error, except in the sections marked "open", which forward extra keys
+# to a library.
 
 master:
-  name: required
+  name: null
   molecule_path: required
-  z: required
+  z: null
   log_level: info
+  debug_mode: false
+
+workflow:
+  tasks: required
 
 crystal_generation: &crystal_generation
   spg_distribution_type: standard
@@ -23,6 +30,7 @@ crystal_generation: &crystal_generation
   lattice_norm_dev: 0.4
   lattice_angle_std: 8
   natural_cutoff_mult: 1.1
+  seed: null
 
 # Genarris 3.x name of crystal_generation
 generation: *crystal_generation
@@ -33,8 +41,10 @@ asu_generation:
   sr_min: 0.75
   sr_max: 1.3
   max_attempts_per_asu: 100000
+  seed: null
 
 rigid_press:
+  struct_path: null
   natural_cutoff_mult: 1.1
   sr: 0.85
   maxiter: 400
@@ -42,6 +52,7 @@ rigid_press:
   skip_bond_check: true
 
 symm_rigid_press:
+  struct_path: null
   method: BFGS
   sr: 0.85
   int_scale: 0.1
@@ -53,21 +64,132 @@ symm_rigid_press:
   batch_size: 0
   skip_bond_check: true
 
-ap:
-  max_ap_workers: 8
+# open: extra keys go to ase.optimize.BFGS / LBFGS
+bfgs: &bfgs
+  struct_path: null
+  energy_method: null
+  fmax: required
+  steps: required
+  fix_sym: required
+  cell_opt: required
+  skip_bond_check: false
 
-dedup:
-  group_by_spg: true
+lbfgs: *bfgs
 
-aims:
-  mpi_launcher: mpirun
-  use_slurm: false
+uma:
+  model_name: uma-s-1p1
+  task_name: omc
   dft_mode: parallel
-
-vasp:
-  mpi_launcher: mpirun
-  use_slurm: false
-  dft_mode: parallel
+  max_workers_per_gpu: 1
+  energy_settings_path: null
 
 maceoff:
   model_size: large
+  dft_mode: parallel
+  max_workers_per_gpu: 1
+  energy_settings_path: null
+
+aimnet:
+  model: aimnet2
+  dft_mode: parallel
+  max_workers_per_gpu: 1
+  energy_settings_path: null
+
+# open: extra keys go to the ASE calculator
+aims:
+  command: required
+  species_dir: required
+  energy_settings_path: null
+  num_cores: null
+  mpi_launcher: mpirun
+  dft_mode: parallel
+  use_slurm: false
+  timeout: null
+
+# open
+vasp:
+  command: required
+  energy_settings_path: null
+  num_cores: null
+  mpi_launcher: mpirun
+  dft_mode: parallel
+  use_slurm: false
+
+# open
+dftb:
+  command: required
+  sk_files: required
+  energy_settings_path: null
+  dft_mode: parallel
+
+dedup:
+  stol: 0.5
+  ltol: 0.5
+  angle_tol: 10
+  energy_key: null
+  group_by_spg: true
+  group_by_asu: false
+  rmsd_tol: 0.5
+
+acsf:
+  r_cut: required
+  g2_params: null
+  g3_params: null
+  g4_params: null
+  vector_pooling: null
+  pca: false
+  n_components: null
+
+ap:
+  feature_name: required
+  n_clusters: required
+  damping: 0.5
+  max_iter: 200
+  convergence_iter: 15
+  preference_range: quantile
+  max_sampling_attempts: 10
+  clusters_tol: 0.5
+  max_ap_attempts: 10
+  max_ap_workers: 8
+  sample_fraction: 1.0
+  debug_mode: false
+  ids_file: ids.dat
+  simmat_file: similarity_matrix.dat
+  feature_file: acsf.dat
+
+# open: extra keys go to sklearn.cluster.MiniBatchKMeans
+kmeans:
+  feature_name: required
+  n_clusters: required
+  save_info: false
+
+center:
+  cluster_name: required
+  filter: center
+  n_clusters: null
+
+window:
+  cluster_name: required
+  filter: required
+  energy_window: required
+  n_structs_per_cluster: null
+  n_clusters: null
+  z: required
+
+rank:
+  cluster_name: required
+  filter: required
+  fraction: 0.1
+  max_structs: null
+
+filter:
+  keep_names: null
+  keep_file: null
+  drop_names: null
+  require: null
+  add_path: null
+
+# open: settings go to pymatgen StructureMatcher
+experimental_structure:
+  path: required
+  settings: null

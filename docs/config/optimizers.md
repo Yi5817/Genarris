@@ -19,9 +19,9 @@ cell_opt        = True
 fix_sym         = True
 ```
 
-`energy_method` : `str`.
-: Energy calculator to use (e.g. `maceoff`, `uma`, `aims`). Must match a
-  configured energy section.
+`energy_method` : `str`, optional.
+: Ignored; kept for 3.x configs. The calculator settings come from the
+  section named by the task name suffix (`[maceoff]` for `lbfgs_maceoff`).
 
 `fmax` : `float`.
 : Maximum force convergence criterion in eV/A.
@@ -37,6 +37,14 @@ fix_sym         = True
 : Apply
   [`FixSymmetry`](https://docs.ase-lib.org/ase/constraints.html#the-fixsymmetry-class)
   constraint during optimization.
+
+`skip_bond_check` : `bool` | default = `False`.
+: Skip the covalent-bond check after the optimization. Structures whose
+  bonding changed are dropped otherwise.
+
+`struct_path` : `str` | default = `None`.
+: `structures.json` to read instead of the previous task's pool. Only the
+  first task of the workflow with this optimizer reads it.
 
 ---
 
@@ -55,8 +63,9 @@ cell_opt        = True
 fix_sym         = True
 ```
 
-`energy_method` : `str`.
-: Energy calculator to use.
+`energy_method` : `str`, optional.
+: Ignored; kept for 3.x configs. The calculator settings come from the
+  section named by the task name suffix.
 
 `fmax` : `float`.
 : Maximum force convergence criterion in eV/A.
@@ -72,3 +81,11 @@ fix_sym         = True
 : Apply
   [`FixSymmetry`](https://docs.ase-lib.org/ase/constraints.html#the-fixsymmetry-class)
   constraint during optimization.
+
+`skip_bond_check` : `bool` | default = `False`.
+: Skip the covalent-bond check after the optimization. Structures whose
+  bonding changed are dropped otherwise.
+
+`struct_path` : `str` | default = `None`.
+: `structures.json` to read instead of the previous task's pool. Only the
+  first task of the workflow with this optimizer reads it.

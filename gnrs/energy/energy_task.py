@@ -77,8 +77,7 @@ class EnergyCalculationTask(TaskABC):
         """
         Pack the settings for the energy calculation task.
         """
-        task_set = {**self._merge_config(self.energy_name, self._active_instance_id)}
-        return task_set
+        return self.settings(self.energy_name)
 
     def print_settings(self, task_settings: dict) -> None:
         """

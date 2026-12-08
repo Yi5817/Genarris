@@ -66,9 +66,7 @@ class DuplicateRemovalTask(TaskABC):
         Returns:
             Task settings dictionary
         """
-        cfg = self._merge_config(self.TASK_NAME, self._active_instance_id)
-        if not cfg:
-            cfg = self.config.get("dedup", {})
+        cfg = self.settings(self.TASK_NAME)
         task_set = {
             "stol": cfg.get("stol", 0.5),
             "ltol": cfg.get("ltol", 0.5),
@@ -165,12 +163,13 @@ class DuplicateRemovalTask(TaskABC):
         logger.debug("Performing analysis")
         sdict = DistributedStructs(self.structs)
         num_structs = sdict.get_num_structs()
-        vol_stat = sdict.get_statistics("get_volume", ptype="method")
         gout.print_sub_section("Pool Analysis")
         gout.emit(f"Total number of structures after deduplication = {num_structs}")
         gout.emit("")
-        gout.emit("Unit Cell Volume Statistics after deduplication:")
-        gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
+        if self.pool_is_periodic():
+            vol_stat = sdict.get_statistics("get_volume", ptype="method")
+            gout.emit("Unit Cell Volume Statistics after deduplication:")
+            gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
 
     def finalize(self) -> None:
         """

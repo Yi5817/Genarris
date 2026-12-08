@@ -28,3 +28,10 @@ group_by_spg = True
 `group_by_spg` : `bool` | default = `True`.
 : Whether to group structures by space group. If `False`, all structures are
   deduplicated in one group.
+
+`group_by_asu` : `bool` | default = `False`.
+: Compare only crystals built from the same ASU (`xtal.info["asu"]`).
+
+`rmsd_tol` : `float` | default = `0.5`.
+: RMSD threshold in $\mathrm{\AA}$ over heavy atoms for ASU pools, which are
+  non-periodic and compared by RMSD instead of `StructureMatcher`.

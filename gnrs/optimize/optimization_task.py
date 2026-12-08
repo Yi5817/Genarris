@@ -20,7 +20,7 @@ from functools import partial
 from mpi4py import MPI
 
 import gnrs.output as gout
-from gnrs.core.registry import resolve_tasks
+from gnrs.core.registry import merge_settings, resolve_tasks
 from gnrs.core.task import TaskABC
 from gnrs.gnrsutil.molecule_bonding import get_vdw_distance_cutoff_matrix
 from gnrs.parallel.io import read_parallel
@@ -116,6 +116,19 @@ class GeometryOptimizationTask(TaskABC):
         first = next(s.instance_id for s in specs if self.opt_name in s.sections)
         return first == self._active_instance_id
 
+    def _generation_settings(self) -> dict:
+        """
+        Settings of the crystal generation task that precedes this task in
+        the workflow (its type section plus its instance section).
+        """
+        settings = {}
+        for spec in resolve_tasks(self.config.get("workflow", {}).get("tasks", [])):
+            if spec.instance_id == self._active_instance_id:
+                break
+            if spec.task_type in ("crystal_generation", "generation"):
+                settings = merge_settings(self.config, spec, spec.task_type)
+        return settings
+
     def _load_modules(self) -> None:
         """
         Load the required optimizer and energy calculator modules.
@@ -154,18 +167,15 @@ class GeometryOptimizationTask(TaskABC):
         Returns:
             dict: Task settings dictionary
         """
-        iid = self._active_instance_id
-        overrides = self.config.get(iid, {}) if iid != self.task_name else {}
-        task_set = {**self.config.get(self.opt_name, {}), **overrides}
+        task_set = self.settings(self.opt_name)
         task_set.pop("struct_path", None)
 
         if self.opt_name in ["rigid_press", "symm_rigid_press"]:
             task_set["z"] = self.config["master"]["z"]
             task_set["mol_path"] = self.gnrs_info["molecule_path"]
-            generation = self.config.get("crystal_generation") or self.config.get(
-                "generation", {}
+            task_set["stoichiometry"] = self._generation_settings().get(
+                "stoichiometry", [1]
             )
-            task_set["stoichiometry"] = generation.get("stoichiometry", [1])
             sr = task_set.pop("sr")
             cutoff_mult = task_set.pop("natural_cutoff_mult")
             cutoff_matrix, hbond = get_vdw_distance_cutoff_matrix(
@@ -175,8 +185,13 @@ class GeometryOptimizationTask(TaskABC):
 
         # Pack settings for energy method separately in self.energy_set
         if self.energy_method is not None:
-            energy_method = task_set.pop("energy_method")
-            self.energy_set = dict(self.config[energy_method])
+            legacy = task_set.pop("energy_method", None)
+            if legacy and legacy != self.energy_method:
+                gout.warning(
+                    f"[{self.opt_name}] energy_method = {legacy} is ignored; the "
+                    f"settings of [{self.energy_method}] are used."
+                )
+            self.energy_set = self.settings(self.energy_method)
 
         return task_set
 
@@ -271,10 +286,10 @@ class GeometryOptimizationTask(TaskABC):
         Analyze the results of the optimization task.
         """
         dsdict = DistributedStructs(self.structs)
-        vol_stat = dsdict.get_statistics("get_volume", ptype="method")
-
-        gout.print_sub_section("Unit Cell Volume Statistics")
-        gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
+        if self.pool_is_periodic():
+            vol_stat = dsdict.get_statistics("get_volume", ptype="method")
+            gout.print_sub_section("Unit Cell Volume Statistics")
+            gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
 
         if self.energy_method is not None:
             energy_stat = dsdict.get_statistics(f"{self.opt_name}_{self.energy_method}")
