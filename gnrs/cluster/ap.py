@@ -14,10 +14,12 @@ __group__ = "https://www.noamarom.com/"
 import logging
 import os
 from bisect import bisect_left
+from itertools import chain
 
 import numpy as np
 from mpi4py import MPI
 from sklearn.cluster import AffinityPropagation
+from sklearn.metrics import pairwise_distances_argmin
 from sklearn.metrics.pairwise import euclidean_distances
 
 import gnrs.output as gout
@@ -95,9 +97,9 @@ class APCluster(ClusterABC):
         5. Initializes the AP model
         """
         local_features = np.array(
-            [xtal.info[self.feature_name][0, :] for xtal in self.structs.values()]
+            [xtal.info[self.feature_name][0, :] for xtal in self.sample.values()]
         )
-        local_ids = list(self.structs.keys())
+        local_ids = list(self.sample.keys())
 
         all_features = self.comm.gather(local_features, root=0)
         all_ids = self.comm.gather(local_ids, root=0)
@@ -359,18 +361,37 @@ class APCluster(ClusterABC):
 
     def predict(self) -> int:
         """
-        Assign cluster labels to structures.
+        Assign cluster labels to structures. A structure outside the sample
+        gets the cluster of the nearest exemplar, as in
+        ``sklearn.cluster.AffinityPropagation.predict``. Collective.
 
         Returns:
             int: Final number of clusters
         """
         # Assign cluster labels to structures
-        for ids, xtal in self.structs.items():
+        exemplars = []
+        for ids, xtal in self.sample.items():
             label = self.result["assigned_cluster"][ids]
             if ids in self.result["exemplar_ids"]:
                 xtal.info[self.cluster_method] = str(label) + "_center"
+                exemplars.append((str(label), xtal.info[self.feature_name][0]))
             else:
                 xtal.info[self.cluster_method] = str(label)
+
+        if self.sample is not self.structs:
+            exemplars = sorted(
+                chain.from_iterable(self.comm.allgather(exemplars)),
+                key=lambda exemplar: exemplar[0],
+            )
+            rest = [x for ids, x in self.structs.items() if ids not in self.sample]
+            if rest:
+                labels, features = zip(*exemplars)
+                nearest = pairwise_distances_argmin(
+                    np.array([x.info[self.feature_name][0] for x in rest]),
+                    np.array(features),
+                )
+                for xtal, i in zip(rest, nearest):
+                    xtal.info[self.cluster_method] = labels[i]
 
         logger.debug("Completed predicting clusters")
         return self.result["n_clusters"]

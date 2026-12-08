@@ -14,10 +14,13 @@ __group__ = "https://www.noamarom.com/"
 import importlib
 import logging
 import os
+from itertools import chain
 
+import numpy as np
 from mpi4py import MPI
 
 import gnrs.output as gout
+import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
 from gnrs.parallel.structs import DistributedStructs
 
@@ -116,7 +119,9 @@ class ClusterSelectionTask(TaskABC):
             self._run_selection(task_set[self.slct_name])
             return
 
-        n_structs = DistributedStructs(self.structs).get_num_structs()
+        feature = task_set[self.clstr_name]["feature_name"]
+        sample = self._draw_sample(task_set[self.clstr_name].pop("sample_fraction"))
+        n_structs = DistributedStructs(sample).get_num_structs()
         if type(task_set[self.clstr_name]["n_clusters"]) is float:
             task_set[self.clstr_name]["n_clusters"] = int(
                 n_structs * task_set[self.clstr_name]["n_clusters"]
@@ -136,7 +141,10 @@ class ClusterSelectionTask(TaskABC):
                 task_set[self.clstr_name]["clusters_tol"] = int(
                     clusters_tol * task_set[self.clstr_name]["n_clusters"]
                 )
-            self._run_cluster(task_set[self.clstr_name])
+            calc = self.clstr(self.comm, task_set[self.clstr_name])
+            self.final_num_cluster = calc.run(self.structs, sample)
+            for xtal in self.structs.values():
+                xtal.info.pop(feature, None)
         self._run_selection(task_set[self.slct_name])
         return
 
@@ -165,16 +173,30 @@ class ClusterSelectionTask(TaskABC):
         logger.info("Completed clustering-selection")
         super().finalize(self.task_name)
 
-    def _run_cluster(self, cluster_settings: dict) -> None:
+    def _draw_sample(self, fraction: float) -> dict:
         """
-        Run the clustering algorithm.
+        Draw the random part of the pool that the clustering is fitted on.
 
         Args:
-            cluster_settings: Clustering task settings
+            fraction: Fraction of the pool to draw; 1 returns the whole pool
+
+        Returns:
+            Structures of this rank that are in the sample
         """
-        calc = self.clstr(self.comm, cluster_settings)
-        self.final_num_cluster = calc.run(self.structs)
-        return
+        if not 0 < fraction <= 1:
+            raise ValueError(f"sample_fraction = {fraction} is not in (0, 1].")
+        if fraction == 1:
+            return self.structs
+        names = self.comm.gather(list(self.structs), root=0)
+        drawn = None
+        if self.is_master:
+            names = sorted(chain.from_iterable(names))
+            rng = np.random.default_rng(gp.base_seed)
+            n_sample = int(len(names) * fraction)
+            drawn = set(rng.choice(names, n_sample, replace=False).tolist())
+        drawn = self.comm.bcast(drawn, root=0)
+        gout.emit(f"Clustering a random sample of {len(drawn)} structures.")
+        return {name: x for name, x in self.structs.items() if name in drawn}
 
     def _run_selection(self, selection_settings: dict) -> None:
         """

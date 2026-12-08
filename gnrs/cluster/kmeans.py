@@ -62,7 +62,8 @@ class KMEANSCluster(ClusterABC):
         Fit the k-means clustering.
         """
         # Gather and fit
-        all_features = self.comm.gather(self.features, root=0)
+        sample_features = [x.info[self.feature_name][0] for x in self.sample.values()]
+        all_features = self.comm.gather(sample_features, root=0)
         if self.is_master:
             X = np.array([i for sublist in all_features for i in sublist])
             self.kmeans.fit(X)

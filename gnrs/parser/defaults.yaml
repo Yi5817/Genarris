@@ -142,6 +142,7 @@ acsf:
 ap:
   feature_name: required
   n_clusters: required
+  sample_fraction: 1.0
   damping: 0.5
   max_iter: 200
   convergence_iter: 15
@@ -159,6 +160,7 @@ ap:
 kmeans:
   feature_name: required
   n_clusters: required
+  sample_fraction: 1.0
   save_info: false
 
 center:

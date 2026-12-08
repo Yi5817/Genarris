@@ -32,6 +32,9 @@ debug_mode              = False
 `n_clusters` : `int` | `float`.
 : Target number of clusters. A float in (0, 1) is a fraction of the pool size. A integer is the absolute number of clusters.
 
+`sample_fraction` : `float` | default = `1.0`.
+: Fraction of the pool that AP is fitted on, drawn at random with the run seed. Every other structure then gets the cluster of the nearest exemplar. A float `n_clusters` is a fraction of the sample.
+
 `damping` : `float` | default = `0.5`.
 : Damping factor for AP (between 0.5 and 1.0).
 
@@ -87,6 +90,9 @@ save_info       = False
 
 `n_clusters` : `int` | `float`.
 : Target number of clusters. A float in (0, 1) is a fraction of the pool size. A integer is the absolute number of clusters.
+
+`sample_fraction` : `float` | default = `1.0`.
+: Fraction of the pool that k-means is fitted on, drawn at random with the run seed. Every structure then gets the cluster of the nearest centroid. A float `n_clusters` is a fraction of the sample.
 
 `save_info` : `bool` | default = `False`.
 : Store per-structure distance to cluster center in `xtal.info`.

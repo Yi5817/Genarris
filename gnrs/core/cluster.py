@@ -41,39 +41,29 @@ class ClusterABC(abc.ABC):
         self.is_master = self.rank == 0
         self.tsk_set = task_settings
 
-    def run(self, struct_dict: dict) -> int:
+    def run(self, struct_dict: dict, sample: dict | None = None) -> int:
         """
         Run the clustering workflow.
 
         1. Initialize
-        2. Fit the clustering model
-        3. Predict clusters
+        2. Fit the clustering model on the sample
+        3. Predict the cluster of every structure
         4. Finalize
-        5. Clean up
 
         Args:
             struct_dict: Crystal structures
+            sample: Structures of this rank to fit on; default is all of them
 
         Returns:
             Number of clusters found
         """
         self.structs = struct_dict
+        self.sample = struct_dict if sample is None else sample
         self.initialize()
         self.fit()
         self.final_n_clusters = self.predict()
         self.finalize()
-        self.cleanup()
         return self.final_n_clusters
-
-    def cleanup(self) -> None:
-        """
-        Remove feature descriptors from xtal.info
-        """
-        feature_name = getattr(self, "feature_name", None)
-        if feature_name is None:
-            return
-        for xtal in self.structs.values():
-            xtal.info.pop(feature_name, None)
 
     @abc.abstractmethod
     def initialize(self) -> None:
