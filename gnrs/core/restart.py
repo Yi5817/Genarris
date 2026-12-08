@@ -13,7 +13,6 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import copy
-import errno
 import json
 import logging
 import os
@@ -194,12 +193,9 @@ class Restart:
                 os.fsync(rfile.fileno())
             os.replace(tmp_file, self.restart_file)
         except (OSError, TypeError, ValueError) as exc:
-            hint = ""
-            if getattr(exc, "errno", None) == errno.ENOSPC:
-                hint = " Run 'lfs quota -h /ocean' to check your quota."
             gout.warning(
                 f"Could not write restart file {self.restart_file}: "
-                f"{exc}.{hint} The run continues, but restarting from this "
+                f"{exc}. The run continues, but restarting from this "
                 "point will not be possible."
             )
             with suppress(OSError):

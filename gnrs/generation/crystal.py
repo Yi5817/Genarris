@@ -13,7 +13,6 @@ __group__ = "https://www.noamarom.com/"
 
 import logging
 import os
-import shutil
 import time
 
 import numpy as np
@@ -256,7 +255,9 @@ class CRYSTALGenerator(GeneratorABC):
                 for name in sorted(asus):
                     with open(os.path.join(calc_dir, name, "geometry.out")) as part:
                         # Parent ASU of every crystal, read back into info["asu"]
-                        merged.write(part.read().replace(header, f"{header}#asu = {name}\n"))
+                        merged.write(
+                            part.read().replace(header, f"{header}#asu = {name}\n")
+                        )
 
     def analyze(self, structs: dict) -> None:
         """

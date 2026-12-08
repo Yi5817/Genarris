@@ -249,10 +249,6 @@ use_slurm             = False
   SLURM node list and pin each rank to a specific host. Ignored when
   `mpi_launcher` is `srun` or `none`, or when `dft_mode` is `serial`.
 
-`timeout` : `float` | default = `None`.
-: Wall time limit in seconds per FHI-aims run. A run that exceeds it is
-  stopped and its structure dropped. `None` means no limit.
-
 ---
 
 ## `vasp`

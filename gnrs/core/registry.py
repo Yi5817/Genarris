@@ -291,7 +291,6 @@ _CONSUMES = {
     "kmeans": ("feature_name",),
     "center": ("cluster_name",),
     "window": ("cluster_name", "filter"),
-    "rank": ("cluster_name", "filter"),
 }
 
 _GPU_METHODS = {"uma", "maceoff", "aimnet"}
@@ -330,8 +329,14 @@ def check_workflow(
     if "experimental_structure" in config:
         sections.append("experimental_structure")
     for section in dict.fromkeys(sections):
+        # Every task that reads the section must get the key, base or instance
+        settings = [
+            merge_settings(config, spec, section)
+            for spec in specs
+            if section in spec.sections
+        ] or [config[section]]
         for key, value in defaults.get(section, {}).items():
-            if value == "required" and config[section].get(key) is None:
+            if value == "required" and any(s.get(key) is None for s in settings):
                 raise WorkflowError(f"[{section}] {key} is required.")
     _check_files(config, restart)
     if size == 1 and any(spec.task_type in _GENERATORS for spec in specs):
@@ -512,12 +517,6 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
             if section not in _CONSUMES:
                 continue
             settings = merge_settings(config, spec, section)
-            if settings.get("group_by_asu") and "asu" not in keys:
-                raise WorkflowError(
-                    f"[{iid}] group_by_asu = True, but no crystals from ASUs exist "
-                    f"at task {pos}. Put the task after a crystal_generation that "
-                    "follows asu_generation."
-                )
             for key in _CONSUMES[section]:
                 value = settings.get(key)
                 if value is not None and value not in keys:
@@ -532,9 +531,9 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
         ):
             keys.add(task_type)
         elif spec.module == "gnrs.descriptor":
-            keys.add(task_type)
-            if merge_settings(config, spec, task_type).get("pca"):
-                keys.add(f"{task_type}_pca")
+            # With pca the task deletes the full descriptor
+            pca = merge_settings(config, spec, task_type).get("pca")
+            keys.add(f"{task_type}_pca" if pca else task_type)
         kinds.append(kind)
 
     if "crystal" in kinds and config["master"].get("z") is None:

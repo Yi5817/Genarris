@@ -127,10 +127,6 @@ Genarris uses a [configuration file](https://docs.python.org/3/library/configpar
    natural_cutoff_mult          = 1.2
    debug_flag                   = False
    maxiter                      = 5000
-
-   [experimental_structure]
-   # path to the experimental structure file if known
-   path = ""
    ```
 2. **Prepare your input molecule geometry file** (any format supported by [`ase.io.read()`](https://docs.ase-lib.org/ase/io/io.html#ase.io.read))
 3. **Run Genarris with MPI parallelization**:

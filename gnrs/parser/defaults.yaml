@@ -104,7 +104,6 @@ aims:
   mpi_launcher: mpirun
   dft_mode: parallel
   use_slurm: false
-  timeout: null
 
 # open
 vasp:
@@ -128,8 +127,6 @@ dedup:
   angle_tol: 10
   energy_key: null
   group_by_spg: true
-  group_by_asu: false
-  rmsd_tol: 0.5
 
 acsf:
   r_cut: required
@@ -151,7 +148,6 @@ ap:
   clusters_tol: 0.5
   max_ap_attempts: 10
   max_ap_workers: 8
-  sample_fraction: 1.0
   debug_mode: false
   ids_file: ids.dat
   simmat_file: similarity_matrix.dat
@@ -175,19 +171,6 @@ window:
   n_structs_per_cluster: null
   n_clusters: null
   z: required
-
-rank:
-  cluster_name: required
-  filter: required
-  fraction: 0.1
-  max_structs: null
-
-filter:
-  keep_names: null
-  keep_file: null
-  drop_names: null
-  require: null
-  add_path: null
 
 # open: settings go to pymatgen StructureMatcher
 experimental_structure:

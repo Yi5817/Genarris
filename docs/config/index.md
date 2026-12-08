@@ -99,7 +99,6 @@ crystal_generation
 asu_generation
 rigidpress
 dedup
-filter
 energy
 optimizers
 descriptor

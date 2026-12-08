@@ -52,9 +52,6 @@ tol                         = 0.01
 natural_cutoff_mult         = 1.2
 debug_flag                  = False
 maxiter                     = 5000
-
-[experimental_structure]
-path = ""
 ```
 
 ### Key Parameters
@@ -93,7 +90,7 @@ mpirun -np <num_processes> gnrs -c ui.conf
 | `--from TASK` | With `--restart`: rerun from this task on; its results and those of every later task are discarded, every task before it must be completed. For branching: `cp -r run run_b; cd run_b; gnrs -c ui.conf --restart --from crystal_generation` | — |
 | `--set SECTION.KEY=VALUE` | Override one config setting (`master.z=4`, `window@xtal.energy_window=20`); repeatable. Stored in `restart.json` and applied again by every `--restart`. Addresses `section.key` only; set a nested method key with a dict literal: `--set 'bfgs_uma@asu.uma={"task_name": "omol"}'` | — |
 | `--status [TASK]` | Print the task list with the completion state of each task and exit; with `TASK`, exit 0 if it completed, else 1. Needs no MPI | — |
-| `--example NAME` | Print a template config (`crystal`, `cocrystal`, `cocrystal_mlip`) and exit; `-c` is not needed | — |
+| `--example NAME` | Print a template config (`crystal`) and exit; `-c` is not needed | — |
 
 For example, to run on 8 MPI processes with a specific seed:
 

@@ -57,30 +57,3 @@ z                     = 4
 `n_clusters` : `int` | default = `None`.
 : Number of clusters when `window` runs without a clustering task. Set by the
   clustering task otherwise.
-
----
-
-## `rank`
-
-Keeps the lowest-energy fraction of every cluster.
-
-```ini
-[rank]
-cluster_name    = ap
-filter          = uma
-fraction        = 0.1
-max_structs     = None
-```
-
-`cluster_name` : `str`.
-: Key in `xtal.info` containing the cluster label.
-
-`filter` : `str`.
-: Key in `xtal.info` holding the energy value to rank by.
-
-`fraction` : `float` | default = `0.1`.
-: Fraction of each cluster to keep, lowest energies first.
-
-`max_structs` : `int` | default = `None`.
-: Cap on the total number of structures kept, in energy order across
-  clusters. `None` means no cap.
