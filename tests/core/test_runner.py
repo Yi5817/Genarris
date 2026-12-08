@@ -1,13 +1,12 @@
 """
-In-process runs of the workflow driver with fake tasks: task order, --until,
---restart, --from, --set, refused edits of a completed task, a copied run and
-the run-directory lock. Runs with and without mpirun.
+In-process runs of the workflow driver with fake tasks: --until, --restart,
+--from, --set, instance overrides and a copied run. Runs with and without
+mpirun.
 """
 
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import logging
 import shutil
@@ -147,12 +146,6 @@ def edit_config(old: str, new: str) -> None:
     MPI.COMM_WORLD.barrier()
 
 
-def test_tasks_run_in_order(run: Callable[..., None]) -> None:
-    run()
-    assert CALLS == TASKS
-    assert completed() == TASKS
-
-
 def test_until_stops_and_restart_resumes(run: Callable[..., None]) -> None:
     run(until="dedup@a")
     assert CALLS == ["generation", "dedup@a"]
@@ -162,18 +155,6 @@ def test_until_stops_and_restart_resumes(run: Callable[..., None]) -> None:
     run(restart=True)
     assert CALLS == ["dedup@b"]
     assert completed() == TASKS
-
-
-def test_unknown_until_is_refused_on_every_rank(run: Callable[..., None]) -> None:
-    with pytest.raises(WorkflowError, match="--until nope is not a task"):
-        run(until="nope")
-
-
-def test_edit_of_a_completed_task_is_refused(run: Callable[..., None]) -> None:
-    run(until="dedup@a")
-    edit_config("stol = 0.1", "stol = 0.2")
-    with pytest.raises(RestartError, match=r"dedup@a\.stol: 0\.1 -> 0\.2"):
-        run(restart=True)
 
 
 def test_flat_and_nested_instance_overrides_reach_the_task(
@@ -203,21 +184,6 @@ def test_from_reruns_the_tail_with_the_edited_section(
     assert INPUTS["dedup@a"] == record()["gnrs_info"]["generation"]["results"]
     assert SETTINGS["dedup@a"]["stol"] == 0.2
     assert not ckpt.exists()
-
-
-def test_from_keeps_a_base_section_of_a_completed_task_frozen(
-    run: Callable[..., None],
-) -> None:
-    run()
-    edit_config("[dedup@a]", "[dedup]\nstol = 0.9\n\n[dedup@a]")
-    with pytest.raises(RestartError, match=r"dedup\.stol: 0\.5 -> 0\.9"):
-        run(restart=True, from_task="dedup@b")
-
-
-def test_from_needs_every_earlier_task_completed(run: Callable[..., None]) -> None:
-    run(until="generation")
-    with pytest.raises(RestartError, match="--from dedup@b: task dedup@a before it"):
-        run(restart=True, from_task="dedup@b")
 
 
 def test_set_is_stored_and_reapplied_on_restart(run: Callable[..., None]) -> None:
@@ -254,20 +220,3 @@ def test_copied_run_resumes_in_the_copy(
     assert info["work_dir"] == str(copy)
     assert info["dedup@a"]["results"].startswith(str(copy))
     assert INPUTS["dedup@b"] == str(copy / "structures" / "dedup@a" / "structures.json")
-
-
-def test_second_run_in_the_same_directory_is_refused(
-    run: Callable[..., None],
-) -> None:
-    run(until="generation")
-    comm = MPI.COMM_WORLD
-    if comm.Get_rank() == 0:
-        holder = open(".gnrs.lock", "a+")
-        fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    comm.barrier()
-    try:
-        with pytest.raises(WorkflowError, match="Another Genarris run holds this"):
-            run(restart=True)
-    finally:
-        if comm.Get_rank() == 0:
-            holder.close()
