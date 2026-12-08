@@ -24,6 +24,13 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
+# Genarris 3.x names of the [center] and [window] keys
+_ALIASES = {
+    "filter": "energy_key",
+    "cluster_name": "cluster_key",
+    "n_structs_per_cluster": "max_structs",
+}
+
 
 class UserSettingsParser:
     """
@@ -80,6 +87,14 @@ class UserSettingsParser:
             }
             for section, options in self.config.items()
         }
+        for section in ("center", "window"):
+            options = self.config.get(section, {})
+            for old, new in _ALIASES.items():
+                if old in options:
+                    options.setdefault(new, options.pop(old))
+        # 3.x: [center] filter = center selected the exemplar; now energy_key unset
+        if self.config.get("center", {}).get("energy_key") == "center":
+            del self.config["center"]["energy_key"]
         return self.config
 
     def load_settings_config_parser(self) -> dict:

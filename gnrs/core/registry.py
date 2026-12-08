@@ -35,7 +35,7 @@ _RIGID_PRESS_OPTIMIZERS = {"rigid_press", "symm_rigid_press"}
 
 _CLUSTERERS = {"ap", "kmeans"}
 
-_SELECTORS = {"center", "window"}
+_SELECTORS = {"center", "window", "score"}
 
 _DESCRIPTORS = {"acsf"}
 
@@ -224,6 +224,10 @@ def resolve_task(task_name: str) -> tuple[tuple[str, str], tuple]:
     if name == "dedup":
         return _TASK_TYPES["dedup"], ()
 
+    # selection on the whole pool: window, score (center needs clusters)
+    if name in _SELECTORS - {"center"}:
+        return _TASK_TYPES["cluster"], (name,)
+
     # 3) optimizer + energy: bfgs_maceoff, lbfgs_uma, ...
     for opt in _OPTIMIZERS:
         prefix = opt + "_"
@@ -289,8 +293,9 @@ _CONSUMES = {
     "dedup": ("energy_key",),
     "ap": ("feature_name",),
     "kmeans": ("feature_name",),
-    "center": ("cluster_name",),
-    "window": ("cluster_name", "filter"),
+    "center": ("cluster_key", "energy_key"),
+    "window": ("cluster_key", "energy_key"),
+    "score": ("cluster_key", "energy_key"),
 }
 
 _GPU_METHODS = {"uma", "maceoff", "aimnet"}
@@ -515,6 +520,11 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
             raise WorkflowError(
                 f"{task} needs crystals, but the pool holds ASUs from "
                 "asu_generation. Move it after crystal_generation."
+            )
+        if "score" in spec.extra_args and kind == "asu":
+            raise WorkflowError(
+                f"{task} scores by density, but the pool holds ASUs from "
+                "asu_generation. Use window, or move it after crystal_generation."
             )
         if task_type == "dedup":
             method = merge_settings(config, spec, task_type).get("method")

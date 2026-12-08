@@ -68,7 +68,7 @@ def test_instance_section_is_checked_against_its_base_and_nested_tables() -> Non
         sections={
             "acsf": {"r_cut": 6.0},
             "ap": {"feature_name": "acsf", "n_clusters": 2},
-            "center": {"cluster_name": "ap"},
+            "center": {"cluster_key": "ap"},
             "ap_center@x": {"ap": {"n_cluster": 3}},
         },
     )
@@ -112,15 +112,16 @@ def test_consumed_info_keys_must_be_written_before() -> None:
         "acsf": {"r_cut": 6.0},
         "ap": {"feature_name": "acsf", "n_clusters": 2},
         "window": {
-            "cluster_name": "ap",
-            "filter": "bfgs_uma",
+            "cluster_key": "ap",
+            "energy_key": "bfgs_uma",
             "energy_window": 10.0,
             "z": 2,
         },
     }
     cfg = config(["crystal_generation", "acsf", "ap_window@asu"], sections=sections)
     assert error(cfg) == (
-        "[window] filter = bfgs_uma, but no bfgs_uma task runs before ap_window@asu."
+        "[window] energy_key = bfgs_uma, but no bfgs_uma task runs before "
+        "ap_window@asu."
     )
     tasks = ["crystal_generation", "bfgs_uma", "acsf", "ap_window@asu"]
     cfg = config(
@@ -142,7 +143,7 @@ def test_consumed_info_keys_must_be_written_before() -> None:
         ["crystal_generation", "ap_center"],
         sections={
             "ap": {"feature_name": "acsf_pca", "n_clusters": 2},
-            "center": {"cluster_name": "ap"},
+            "center": {"cluster_key": "ap"},
         },
     )
     assert error(cfg) == (

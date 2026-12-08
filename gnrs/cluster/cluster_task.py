@@ -21,9 +21,6 @@ import gnrs.output as gout
 from gnrs.core.task import TaskABC
 from gnrs.parallel.structs import DistributedStructs
 
-AVAILABLE_CLUSTERS = ["ap", "kmeans"]
-AVAILABLE_SELECTIONS = ["center", "window"]
-
 logger = logging.getLogger(__name__)
 
 
@@ -37,8 +34,7 @@ class ClusterSelectionTask(TaskABC):
         comm: MPI.Comm,
         config: dict,
         gnrs_info: dict,
-        cluster: str,
-        selection: str,
+        *methods: str,
         instance_id: str | None = None,
     ) -> None:
         """
@@ -48,44 +44,28 @@ class ClusterSelectionTask(TaskABC):
             comm: MPI communicator
             config: Config dictionary
             gnrs_info: Genarris info dictionary
-            cluster: Clustering class name
-            selection: Selection class name
+            methods: Clustering method, if any, then the selection method
             instance_id: Unique ID for this task instance
         """
         super().__init__(comm, config, gnrs_info, instance_id=instance_id)
-        self.clstr_name = cluster.lower()
-        self.clstr_file = f"gnrs.cluster.{self.clstr_name}"
-        self.clstr_class = f"{cluster.upper()}Cluster"
-
-        self.slct_name = selection.lower()
-        self.slct_file = f"gnrs.selection.{self.slct_name}"
-        self.slct_class = f"{selection.upper()}Selection"
-        self.task_name = f"{self.clstr_name}_{self.slct_name}"
+        *cluster, self.slct_name = (method.lower() for method in methods)
+        self.clstr_name = cluster[0] if cluster else None
+        self.task_name = "_".join((*cluster, self.slct_name))
 
     def initialize(self) -> None:
         """
         Initialize the cluster selection task.
         """
         iid = self._instance_id or self.task_name
-        title = f"Cluster-Selection: {iid}"
-        super().initialize(self.task_name, title)
-        # Import required modules
-        try:
-            clstr_module = importlib.import_module(self.clstr_file)
-            self.clstr = getattr(clstr_module, self.clstr_class)
-        except (ImportError, AttributeError):
-            logger.error(f"Unable to find cluster method {self.clstr_name}")
-            logger.error(f"Available cluster methods: {AVAILABLE_CLUSTERS}")
-            raise
-        try:
-            select_module = importlib.import_module(self.slct_file)
-            self.slct = getattr(select_module, self.slct_class)
-        except (ImportError, AttributeError):
-            logger.error(f"Cannot find selection method {self.slct_name}")
-            logger.error(f"Available selection methods: {AVAILABLE_SELECTIONS}")
-            raise
+        kind = "Cluster-Selection" if self.clstr_name else "Selection"
+        super().initialize(self.task_name, f"{kind}: {iid}")
+        if self.clstr_name:
+            module = importlib.import_module(f"gnrs.cluster.{self.clstr_name}")
+            self.clstr = getattr(module, f"{self.clstr_name.upper()}Cluster")
+        module = importlib.import_module(f"gnrs.selection.{self.slct_name}")
+        self.slct = getattr(module, f"{self.slct_name.upper()}Selection")
 
-        logger.info(f"Starting Cluster-Selection task: {self.task_name}")
+        logger.info(f"Starting {kind} task: {self.task_name}")
 
     def pack_settings(self) -> dict:
         """
@@ -94,10 +74,15 @@ class ClusterSelectionTask(TaskABC):
         Returns:
             Task settings dictionary
         """
-        return {
-            self.clstr_name: self.settings(self.clstr_name),
-            self.slct_name: self.settings(self.slct_name),
-        }
+        select = dict(self.settings(self.slct_name))
+        select["cluster_key"] = select.get("cluster_key") or self.clstr_name
+        if self.slct_name == "window" and select.get("z") is None:
+            periodic = self.pool_is_periodic()
+            select["z"] = self.config["master"]["z"] if periodic else 1
+        task_set = {self.slct_name: select}
+        if self.clstr_name:
+            task_set[self.clstr_name] = self.settings(self.clstr_name)
+        return task_set
 
     def print_settings(self, task_set: dict) -> None:
         """
@@ -106,8 +91,9 @@ class ClusterSelectionTask(TaskABC):
         Args:
             task_set: Task settings dictionary
         """
-        gout.emit("Clustering Settings:")
-        super().print_settings(task_set[self.clstr_name])
+        if self.clstr_name:
+            gout.emit("Clustering Settings:")
+            super().print_settings(task_set[self.clstr_name])
         gout.emit("Selection Settings:")
         super().print_settings(task_set[self.slct_name])
 
@@ -125,6 +111,10 @@ class ClusterSelectionTask(TaskABC):
             task_set: Task settings dictionary
         """
         os.chdir(self.calc_dir)
+        if self.clstr_name is None:
+            self.final_num_cluster = None
+            self._run_selection(task_set[self.slct_name])
+            return
 
         n_structs = DistributedStructs(self.structs).get_num_structs()
         if type(task_set[self.clstr_name]["n_clusters"]) is float:
@@ -141,7 +131,7 @@ class ClusterSelectionTask(TaskABC):
                 xtal.info[self.clstr_name] = "0_center"
             self.final_num_cluster = 1
         else:
-            clusters_tol = task_set[self.clstr_name].get("clusters_tol", 0.5)
+            clusters_tol = task_set[self.clstr_name].get("clusters_tol")
             if type(clusters_tol) is float:
                 task_set[self.clstr_name]["clusters_tol"] = int(
                     clusters_tol * task_set[self.clstr_name]["n_clusters"]

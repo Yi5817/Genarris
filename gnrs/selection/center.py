@@ -36,13 +36,10 @@ class CENTERSelection(SelectionABC):
         self.logger = logger
         super().initialize()
         self.settings["property_name"] = None
-        if self.settings["final_num_cluster"] is not None:
-            self.num_clusters = self.settings["final_num_cluster"]
-        else:
-            self.num_clusters = self.settings["n_clusters"]
+        self.num_clusters = self.settings["final_num_cluster"]
         logger.debug(f"Final cluster {self.num_clusters}")
-        self.cluster_name = self.settings["cluster_name"]
-        self.filter = self.settings.get("filter", "center")
+        self.cluster_name = self.settings["cluster_key"]
+        self.filter = self.settings.get("energy_key") or "center"
 
         gout.emit(f"Selecting cluster centers using {self.filter}...")
         logger.info(f"Selecting cluster centers using {self.filter}...")

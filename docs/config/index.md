@@ -69,10 +69,6 @@ feature_name                = acsf_pca
 n_clusters                  = 0.1
 clusters_tol                = 0.05
 
-[center]
-cluster_name                = ap
-filter                      = center
-
 [bfgs]
 energy_method               = maceoff
 fmax                        = 0.01

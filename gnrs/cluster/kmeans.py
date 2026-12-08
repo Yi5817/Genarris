@@ -71,19 +71,36 @@ class KMEANSCluster(ClusterABC):
         logger.info("Completed kmeans fitting")
         return
 
-    def predict(self) -> None:
+    def predict(self) -> int:
         """
-        Predict the clusters.
+        Label every structure with its cluster, e.g. "3". The structure
+        nearest to each centroid is the cluster center, "3_center". Collective.
+
+        Returns:
+            Number of clusters
         """
-        for xtal, sf in zip(self.structs.values(), self.features):
-            label = self.kmeans.predict(sf.reshape(1, -1))
-            xtal.info[self.cluster_name] = label
-            if self.save_info:
-                distance = self.kmeans.transform(sf.reshape(1, -1)).min()
-                distance = float(distance)
-                xtal.info[self.cluster_name + "_dist"] = distance
+        nearest = {}
+        if self.structs:
+            distances = self.kmeans.transform(self.features)
+            labels = distances.argmin(axis=1)
+            for name, label, distance in zip(
+                self.structs, labels.tolist(), distances.min(axis=1).tolist()
+            ):
+                xtal = self.structs[name]
+                xtal.info[self.cluster_name] = str(label)
+                if self.save_info:
+                    xtal.info[self.cluster_name + "_dist"] = distance
+                entry = (distance, name)
+                nearest[label] = min(nearest.get(label, entry), entry)
+        centers = {}
+        for part in self.comm.allgather(nearest):
+            for label, entry in part.items():
+                centers[label] = min(centers.get(label, entry), entry)
+        for _, name in centers.values():
+            if name in self.structs:
+                self.structs[name].info[self.cluster_name] += "_center"
         logger.debug("Completed predicting clusters")
-        return
+        return self.kmeans.n_clusters
 
     def finalize(self) -> None:
         """

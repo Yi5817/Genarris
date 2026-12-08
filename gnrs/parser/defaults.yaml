@@ -162,19 +162,21 @@ kmeans:
   save_info: false
 
 center:
-  cluster_name: required
-  filter: center
-  n_clusters: null
+  cluster_key: null
+  energy_key: null
 
 window:
-  cluster_name: required
-  filter: required
+  cluster_key: null
+  energy_key: required
   energy_window: required
-  n_structs_per_cluster: null
-  n_clusters: null
-  z: required
+  max_structs: null
+  z: null
 
-# open: settings go to pymatgen StructureMatcher
+score:
+  cluster_key: null
+  energy_key: required
+  fraction: 0.1
+
 experimental_structure:
   path: required
   settings: null

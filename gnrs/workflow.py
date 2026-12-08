@@ -42,7 +42,7 @@ from gnrs.parser import UserSettingsParser
 from gnrs.parser.parser import apply_overrides, parse_value
 
 # Task types after which the pool is searched for the experimental structure
-_POOL_LEVEL = ("dedup", "ap_", "kmeans_")
+_POOL_LEVEL = ("dedup", "ap_", "kmeans_", "window", "score")
 
 
 class Genarris:

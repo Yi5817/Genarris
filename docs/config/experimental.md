@@ -1,8 +1,8 @@
 # Experimental
 
 Optional. Specify a known experimental structure for comparison.
-The pool is searched for it after every pool-level task (`dedup`, `filter`,
-cluster and selection tasks); a pool of ASUs is not searched.
+The pool is searched for it after every `dedup` and selection task; a pool of
+ASUs is not searched.
 
 ```ini
 [experimental_structure]

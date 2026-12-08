@@ -45,6 +45,10 @@ tasks = ['crystal_generation', 'symm_rigid_press', 'dedup', 'maceoff', 'acsf', '
   - K-Means clustering + center selection
 * - `kmeans_window`
   - K-Means clustering + energy-window selection
+* - `ap_score`, `kmeans_score`
+  - Clustering + selection by an energy and density score
+* - `window`, `score`
+  - Selection from the whole pool, without clustering. See {doc}`selection`.
 ```
 
 Duplicate task names are auto-indexed (e.g. two `dedup` entries become

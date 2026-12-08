@@ -14,6 +14,7 @@ from mpi4py import MPI
 
 import gnrs.parallel as gp
 from gnrs.cluster.cluster_task import ClusterSelectionTask
+from gnrs.selection.score import SCORESelection
 from gnrs.selection.window import WINDOWSelection
 
 comm = MPI.COMM_WORLD
@@ -37,8 +38,8 @@ def test_window_selects_from_a_pool_below_n_clusters(
     task_set = {
         "ap": {"n_clusters": 100},
         "window": {
-            "cluster_name": "ap",
-            "filter": "uma",
+            "cluster_key": "ap",
+            "energy_key": "uma",
             "z": 1,
             "energy_window": 100.0,
         },
@@ -49,3 +50,21 @@ def test_window_selects_from_a_pool_below_n_clusters(
     kept = sorted(k for part in comm.allgather(task.structs) for k in part)
     assert kept == sorted(k for k, v in pool.items() if v.info["uma"] <= 1.0)
     assert all(x.info["ap"] == "0_center" for x in task.structs.values())
+
+
+def test_score_adds_the_energy_order_and_the_density_order() -> None:
+    # name: (energy, cell volume). Energy order + density order gives
+    # a 1 + 5, b 2 + 2, c 3 + 3, d 4 + 1, e 5 + 4, so b and d score best;
+    # a has the lowest energy and is not kept
+    pool = {"a": (0.0, 5.0), "b": (1.0, 2.0), "c": (2.0, 3.0), "d": (3.0, 1.0)}
+    pool["e"] = (4.0, 4.0)
+    structs = {}
+    if comm.Get_rank() == 0:
+        structs = {
+            name: Atoms("H", cell=[volume, 1, 1], pbc=True, info={"uma": energy})
+            for name, (energy, volume) in pool.items()
+        }
+
+    SCORESelection(comm, {"energy_key": "uma", "fraction": 0.4}).run(structs)
+
+    assert sorted(k for part in comm.allgather(structs) for k in part) == ["b", "d"]
