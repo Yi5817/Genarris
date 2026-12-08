@@ -295,6 +295,9 @@ _CONSUMES = {
 
 _GPU_METHODS = {"uma", "maceoff", "aimnet"}
 
+# [dedup] method -> pool kind it compares (classes: gnrs.deduplication.matchers)
+_DEDUP_METHODS = {"pymatgen": "crystal", "rmsd": "asu"}
+
 
 def check_workflow(
     config: dict,
@@ -513,6 +516,14 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
                 f"{task} needs crystals, but the pool holds ASUs from "
                 "asu_generation. Move it after crystal_generation."
             )
+        if task_type == "dedup":
+            method = merge_settings(config, spec, task_type).get("method")
+            if method is not None and _DEDUP_METHODS.get(method) != kind:
+                valid = ", ".join(m for m, k in _DEDUP_METHODS.items() if k == kind)
+                raise WorkflowError(
+                    f"[{iid}] method = {method} is not a dedup method for a pool "
+                    f"of {kind}s. Use: {valid}."
+                )
         for section in spec.sections:
             if section not in _CONSUMES:
                 continue

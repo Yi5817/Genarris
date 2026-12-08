@@ -33,6 +33,7 @@ dependencies = [
     "ase>=3.26.0,<3.29",
     "spglib",
     "pymatgen>=2025.1.9",
+    "rdkit",
     "scikit-learn",
     "pyyaml",
     "dscribe",

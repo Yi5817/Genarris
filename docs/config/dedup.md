@@ -1,16 +1,28 @@
 # Deduplication
 
-Duplicate removal using
-[`pymatgen StructureMatcher`](https://pymatgen.org/pymatgen.analysis.html#pymatgen.analysis.structure_matcher.StructureMatcher).
+Duplicate removal. Crystals are compared with
+[`pymatgen StructureMatcher`](https://pymatgen.org/pymatgen.analysis.html#pymatgen.analysis.structure_matcher.StructureMatcher),
+ASUs with the best-fit RMSD of
+[RDKit `GetBestRMS`](https://www.rdkit.org/docs/source/rdkit.Chem.rdMolAlign.html#rdkit.Chem.rdMolAlign.GetBestRMS).
 
 ```ini
 [dedup]
+method      = None
+rmsd_tol    = 0.5
 stol        = 0.5
 ltol        = 0.5
 angle_tol   = 10
 energy_key  = None
 group_by_spg = True
 ```
+
+`method` : `str` | default = `None`.
+: Similarity check: `pymatgen` for crystals, `rmsd` for ASUs. `None` takes
+  the one for the pool.
+
+`rmsd_tol` : `float` | default = `0.5`.
+: For `rmsd`: two ASUs are duplicates below this RMSD in $\mathrm{\AA}$.
+  Hydrogen atoms are ignored and symmetry-equivalent atoms may swap.
 
 `stol` : `float` | default = `0.5`.
 : Site tolerance for `StructureMatcher`.

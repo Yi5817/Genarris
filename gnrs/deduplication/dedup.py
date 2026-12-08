@@ -1,5 +1,5 @@
 """
-Duplicate structure removal using pymatgen StructureMatcher.
+Duplicate structure removal with a similarity check from ``matchers``.
 
 Structures are grouped by space group for computational efficiency,
 then within each space group a reference structure is broadcast to all MPI ranks
@@ -19,10 +19,9 @@ import logging
 from collections import defaultdict
 
 from ase.atoms import Atoms
-from pymatgen.analysis.structure_matcher import StructureMatcher
-from pymatgen.io.ase import AseAtomsAdaptor
 
 import gnrs.parallel as gp
+from gnrs.deduplication.matchers import Matcher
 
 logger = logging.getLogger(__name__)
 
@@ -91,17 +90,17 @@ def _scatter_structs(pool: dict[str, Atoms]) -> dict[str, Atoms]:
 
 def dedup_group(
     pool: dict[str, Atoms],
-    matcher: StructureMatcher,
+    matcher: Matcher,
     spg: int | None,
     energy_key: str | None,
 ) -> dict[str, Atoms]:
     """
-    Remove duplicates from a space group in parallel.
+    Remove duplicates from a space group in parallel. Collective.
 
-    1. Master picks one candidate from the pool and broadcasts its
-        pymatgen Structure to all ranks.
-    2. The remaining structures are scattered across ranks; each rank
-        tests matcher.fit(candidate, local_struct) in parallel.
+    1. The structures are scattered across ranks once; each rank converts
+        its share with matcher.prepare.
+    2. Master picks one candidate from the pool and broadcasts it; each
+        rank tests matcher.match(candidate, local_struct) in parallel.
     3. Match results are gathered. Master collects the duplicate
         cluster, selects the best structure, and removes
         duplicates from the pool until the pool is empty.
@@ -109,7 +108,7 @@ def dedup_group(
     Args:
         pool: {name: Atoms} — all structures in this space group
             (only meaningful on master; ignored on workers).
-        matcher: Configured StructureMatcher instance.
+        matcher: The similarity check.
         spg: Space group.
         energy_key: Key in Atoms.info for energy, or None.
 
@@ -117,44 +116,32 @@ def dedup_group(
         {name: Atoms} — unique structures in the space group.
     """
     kept = {}
+    chunk = _scatter_structs(pool if gp.is_master else {})
+    local = {name: matcher.prepare(xtal) for name, xtal in chunk.items()}
 
     while True:
-        n_rem = len(pool) if gp.is_master else 0
-        n_rem = gp.comm.bcast(n_rem, root=0)
-        if n_rem == 0:
-            break
-
-        if gp.is_master:
+        ref = None
+        if gp.is_master and pool:
             ref_name = next(iter(pool))
-            ref_xtal = pool.pop(ref_name)
-            pmg_ref = AseAtomsAdaptor.get_structure(ref_xtal)
-        else:
-            ref_name = None
-            ref_xtal = None
-            pmg_ref = None
+            ref = (ref_name, pool.pop(ref_name))
+        ref = gp.comm.bcast(ref, root=0)
+        if ref is None:
+            break
+        ref_name, ref_xtal = ref
 
-        ref_name = gp.comm.bcast(ref_name, root=0)
-        ref_xtal = gp.comm.bcast(ref_xtal, root=0)
-        pmg_ref = gp.comm.bcast(pmg_ref, root=0)
-
-        local_chunk = _scatter_structs(pool if gp.is_master else {})
-
-        local_matches = []
-        for name, xtal in local_chunk.items():
-            pmg_xtal = AseAtomsAdaptor.get_structure(xtal)
-            if matcher.fit(pmg_ref, pmg_xtal):
-                local_matches.append(name)
+        local.pop(ref_name, None)
+        target = matcher.prepare(ref_xtal)
+        local_matches = [n for n, obj in local.items() if matcher.match(target, obj)]
+        for name in local_matches:
+            del local[name]
 
         all_matches = gp.comm.gather(local_matches, root=0)
 
         if gp.is_master:
-            match_names = set()
-            for sublist in all_matches:
-                match_names.update(sublist)
-
             cluster = {ref_name: ref_xtal}
-            for mn in match_names:
-                cluster[mn] = pool.pop(mn)
+            for sublist in all_matches:
+                for mn in sublist:
+                    cluster[mn] = pool.pop(mn)
 
             best = _select(cluster, energy_key)
             kept[best] = cluster[best]

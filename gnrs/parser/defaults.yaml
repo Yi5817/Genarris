@@ -122,6 +122,8 @@ dftb:
   dft_mode: parallel
 
 dedup:
+  method: null
+  rmsd_tol: 0.5
   stol: 0.5
   ltol: 0.5
   angle_tol: 10

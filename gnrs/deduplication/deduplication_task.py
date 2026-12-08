@@ -15,12 +15,12 @@ import logging
 import os
 
 from mpi4py import MPI
-from pymatgen.analysis.structure_matcher import StructureMatcher
 
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
 from gnrs.deduplication.dedup import dedup_group, group_by_spg
+from gnrs.deduplication.matchers import MATCHERS
 from gnrs.parallel.structs import DistributedStructs
 
 logger = logging.getLogger(__name__)
@@ -66,15 +66,7 @@ class DuplicateRemovalTask(TaskABC):
         Returns:
             Task settings dictionary
         """
-        cfg = self.settings(self.TASK_NAME)
-        task_set = {
-            "stol": cfg.get("stol", 0.5),
-            "ltol": cfg.get("ltol", 0.5),
-            "angle_tol": cfg.get("angle_tol", 10),
-            "energy_key": cfg.get("energy_key", None),
-            "group_by_spg": cfg.get("group_by_spg", True),
-        }
-        return task_set
+        return dict(self.settings(self.TASK_NAME))
 
     def print_settings(self, task_set: dict) -> None:
         """
@@ -105,9 +97,11 @@ class DuplicateRemovalTask(TaskABC):
         """
         os.chdir(self.calc_dir)
 
-        energy_key = task_set.pop("energy_key")
-        use_spg_groups = task_set.pop("group_by_spg")
-        matcher = StructureMatcher(**task_set)
+        energy_key = task_set.get("energy_key")
+        periodic = self.pool_is_periodic()
+        use_spg_groups = task_set["group_by_spg"] and periodic
+        method = task_set.get("method") or ("pymatgen" if periodic else "rmsd")
+        matcher = MATCHERS[method](task_set)
 
         all_structs = gp.comm.gather(self.structs, root=0)
 
