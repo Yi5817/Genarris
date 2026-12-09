@@ -78,11 +78,6 @@ class DuplicateRemovalTask(TaskABC):
         gout.emit("Duplicate Removal Settings:")
         super().print_settings(task_set)
 
-    def create_folders(self) -> None:
-        """
-        Create output folders."""
-        super().create_folders()
-
     def perform_task(self, task_set: dict) -> None:
         """
         Execute the duplicate removal task.
@@ -136,12 +131,6 @@ class DuplicateRemovalTask(TaskABC):
         ds = DistributedStructs(unique)
         ds.redistribute()
         self.structs = ds.structs
-
-    def collect_results(self) -> None:
-        """
-        Write surviving structures to disk.
-        """
-        super().collect_results()
 
     def analyze(self) -> None:
         """

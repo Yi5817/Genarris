@@ -38,6 +38,8 @@ The tests live in `tests/`, grouped by what they check:
 - `generation/` – the structure generators called directly, in a single
   process.
 - `restart/` – checkpoint logs and the restart manager, in a single process.
+- `parser/`, `core/`, `parallel/`, `cluster/`, `optimize/` – unit tests of the
+  module with the same name under `gnrs/`.
 - `workflow/` – tiny workflows under `mpirun`, end to end: restart, checkpoint
   recovery and `--overwrite` on benzene, and `asu_generation` on a co-crystal
   pair. Needs `mpirun` on the `PATH` and is skipped otherwise. The `run_gnrs`

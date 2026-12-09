@@ -44,14 +44,12 @@ class ACSFDescriptor(DescriptorABC):
         g4_params = self.tsk_set.get("g4_params", None)
         self.vector_pooling = self.tsk_set.get("vector_pooling", None)
 
-        species_list = []
         unique_species = set()
         mol_len = 0
 
         for mpth in mol_path:
             mol = read(mpth, parallel=False)
             symbols = list(mol.symbols)
-            species_list.extend(symbols)
             unique_species.update(symbols)
             mol_len += len(symbols)
 
@@ -66,11 +64,6 @@ class ACSFDescriptor(DescriptorABC):
             species=unique_species,
             periodic=True,
         )
-
-    def initialize(self) -> None:
-        """
-        Initialization step.
-        """
 
     def compute(self, xtal: Atoms) -> None:
         """
@@ -89,11 +82,3 @@ class ACSFDescriptor(DescriptorABC):
             xtal.info["acsf"] = acsf_xtal.sum(axis=0, keepdims=True)
         elif self.vector_pooling == "max":
             xtal.info["acsf"] = acsf_xtal.max(axis=0, keepdims=True)
-
-        del acsf_xtal
-        return
-
-    def finalize(self) -> None:
-        """
-        Finalization step.
-        """

@@ -23,15 +23,9 @@ class _Energy(EnergyCalculatorABC):
         super().__init__(MPI.COMM_WORLD, settings or {}, "maceoff")
         self.computed: list[Atoms] = []
 
-    def initialize(self) -> None:
-        pass
-
     def compute(self, xtal: Atoms) -> None:
         xtal.info[self.energy_name] = -1.0
         self.computed.append(xtal)
-
-    def finalize(self) -> None:
-        pass
 
 
 class _Optimizer(GeometryOptimizerABC):

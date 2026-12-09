@@ -42,6 +42,20 @@ class KMEANSCluster(ClusterABC):
         self.feature_name = task_settings.pop("feature_name")
         self.save_info = task_settings.pop("save_info", False)
 
+    @staticmethod
+    def fit_bytes(n_samples: int, n_features: int, n_ranks: int, settings: dict) -> int:
+        """
+        Estimated memory of the fit on rank 0 in bytes: the gathered float64
+        features as a list and as an array.
+
+        Args:
+            n_samples: Number of structures to fit on
+            n_features: Length of the feature vector
+            n_ranks: Number of MPI ranks (not used)
+            settings: Task settings (not used)
+        """
+        return 16 * n_samples * n_features
+
     def initialize(self) -> None:
         """
         Initialize the k-means clustering.

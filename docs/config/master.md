@@ -21,7 +21,8 @@ log_level       = info
 ```
 
 `Z` : `int`.
-: Number of molecules per unit cell. Not needed when the workflow only runs
+: Number of asymmetric units (ASUs) per unit cell. For one molecule this is
+  the number of molecules per unit cell. Not needed when the workflow only runs
   `asu_generation`.
 
 `log_level` : `str` | default = `info`.

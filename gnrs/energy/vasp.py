@@ -44,11 +44,6 @@ class VASPEnergy(EnergyCalculatorABC):
         if self.tsk_set.get("xc") is None:
             self.calc = Vasp(command=command, **self.tsk_set["energy_settings"])
 
-    def initialize(self) -> None:
-        """
-        Initialize the energy calculator.
-        """
-
     def write_inputs(self, xtal: Atoms, directory: str, relax: bool = False) -> None:
         """
         Write INCAR, KPOINTS, POSCAR and POTCAR of one structure.
@@ -108,15 +103,9 @@ class VASPEnergy(EnergyCalculatorABC):
         Compute the energy of the crystal.
         """
         if self.calc is not None:
-            xtal.calc = self.calc
-            xtal.info[self.energy_name] = xtal.get_potential_energy()
+            super().compute(xtal)
             return
         self.write_inputs(xtal, self.name)
         subprocess.run(self.job_command, shell=True, cwd=self.name, check=True)
         final = self.read_output(self.name)
         xtal.info[self.energy_name] = final.get_potential_energy()
-
-    def finalize(self) -> None:
-        """
-        Finalize the energy calculator.
-        """

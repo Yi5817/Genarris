@@ -4,7 +4,6 @@ requires = [
     "wheel",
     "setuptools-scm>=8",
     "swig>=4.1,<4.5",
-    "Cython",
     "numpy>=2.0,<2.5",
     "mpi4py",
 ]

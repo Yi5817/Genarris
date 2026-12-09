@@ -18,3 +18,10 @@ gnrs.selection.window
 .. automodule:: gnrs.selection.window
    :members:
    :show-inheritance:
+
+gnrs.selection.score
+~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: gnrs.selection.score
+   :members:
+   :show-inheritance:

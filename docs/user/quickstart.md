@@ -58,9 +58,9 @@ maxiter                     = 5000
 
 | Parameter | Section | Type | Description |
 |:----------|:--------|:-----|:------------|
-| `name` | `[master]` | `str` | Project name, used for output directories and logs |
+| `name` | `[master]` | `str` | Project name; a label for the user, not used by the tasks |
 | `molecule_path` | `[master]` | `list[str]` | Paths to conformer geometry files |
-| `Z` | `[master]` | `int` | Number of molecules per unit cell |
+| `Z` | `[master]` | `int` | Number of asymmetric units per unit cell (molecules per cell for one molecule) |
 | `tasks` | `[workflow]` | `list[str]` | Ordered list of pipeline tasks to execute |
 | `num_structures_per_spg` | `[crystal_generation]` | `int` | Structures to generate per space group |
 

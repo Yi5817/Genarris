@@ -28,8 +28,6 @@ from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.io import read_parallel
 from gnrs.parallel.structs import DistributedStructs
 
-AVAILABLE_METHODS = ["LBFGS", "BFGS", "RIGID_PRESS", "SYMM_RIGID_PRESS"]
-AVAILABLE_ENERGY_METHODS = ["DFTB", "AIMS", "MACEOFF", "UMA", "VASP", "AIMNET"]
 logger = logging.getLogger(__name__)
 
 
@@ -135,35 +133,18 @@ class GeometryOptimizationTask(TaskABC):
 
     def _load_modules(self) -> None:
         """
-        Load the required optimizer and energy calculator modules.
-
-        Raises:
-            ImportError: If the requested optimization method or energy calculator is not found.
+        Load the optimizer and energy calculator classes. The registry has
+        checked the names.
         """
-        # Check if optimization method is implemented; native has no optimizer
-        self.opt_file = f"gnrs.optimize.{self.opt_name}"
-        try:
-            if self.opt_name != "native":
-                opt_module = importlib.import_module(self.opt_file)
-                self.opt_calc = getattr(opt_module, self.opt_class)
-        except (ImportError, AttributeError):
-            logger.error("Unable to find requested optimization method.")
-            logger.error(f"Available methods: {AVAILABLE_METHODS}")
-            raise
+        # native has no optimizer class: the DFT code relaxes
+        if self.opt_name != "native":
+            opt_module = importlib.import_module(f"gnrs.optimize.{self.opt_name}")
+            self.opt_calc = getattr(opt_module, self.opt_class)
 
-        # If the builtin optimizer is used instead of ASE
-        if self.energy_method is None:
-            return
-
-        # Check if energy calculator is implemented within gnrs
-        self.energy_file = f"gnrs.energy.{self.energy_method}"
-        try:
-            energy_module = importlib.import_module(self.energy_file)
+        # The builtin optimizers (rigid press) use no energy calculator
+        if self.energy_method is not None:
+            energy_module = importlib.import_module(f"gnrs.energy.{self.energy_method}")
             self.energy_calc = getattr(energy_module, self.energy_class)
-        except (ImportError, AttributeError):
-            logger.error("Unable to find requested energy calculation method.")
-            logger.error(f"Available methods: {AVAILABLE_ENERGY_METHODS}")
-            raise
 
     def pack_settings(self) -> dict:
         """
@@ -212,12 +193,6 @@ class GeometryOptimizationTask(TaskABC):
         if self.energy_method is not None:
             gout.emit("Energy Settings:")
             super().print_settings(self.energy_set)
-
-    def create_folders(self) -> None:
-        """
-        Create the necessary folders for the optimization task.
-        """
-        super().create_folders()
 
     def perform_task(self, task_set: dict) -> None:
         """
@@ -319,9 +294,6 @@ class GeometryOptimizationTask(TaskABC):
                 "during optimization."
             )
 
-    def collect_results(self):
-        super().collect_results()
-
     def analyze(self) -> None:
         """
         Analyze the results of the optimization task.
@@ -342,6 +314,4 @@ class GeometryOptimizationTask(TaskABC):
         Finalize the optimization task.
         """
         logger.info("Completed optimization task")
-        if self.energy_method is not None:
-            self.gnrs_info["energy_list"].append(self.energy_method)
         super().finalize(self.task_name)

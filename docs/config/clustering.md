@@ -30,7 +30,7 @@ debug_mode              = False
 : Key in `xtal.info` saving the feature vector (e.g. `acsf_pca`, `acsf`).
 
 `n_clusters` : `int` | `float`.
-: Target number of clusters. A float in (0, 1) is a fraction of the pool size. A integer is the absolute number of clusters.
+: Target number of clusters. A float in (0, 1) is a fraction of the sample that AP is fitted on (the whole pool with `sample_fraction = 1.0`). An integer is the absolute number of clusters.
 
 `sample_fraction` : `float` | default = `1.0`.
 : Fraction of the pool that AP is fitted on, drawn at random with the run seed. Every other structure then gets the cluster of the nearest exemplar. A float `n_clusters` is a fraction of the sample.
@@ -95,10 +95,10 @@ save_info       = False
 : Key in `xtal.info` saving the feature vector (e.g. `acsf_pca`, `acsf`).
 
 `n_clusters` : `int` | `float`.
-: Target number of clusters. A float in (0, 1) is a fraction of the pool size. A integer is the absolute number of clusters.
+: Target number of clusters. A float in (0, 1) is a fraction of the sample that k-means is fitted on (the whole pool with `sample_fraction = 1.0`). An integer is the absolute number of clusters.
 
 `sample_fraction` : `float` | default = `1.0`.
-: Fraction of the pool that k-means is fitted on, drawn at random with the run seed. Every structure then gets the cluster of the nearest centroid. A float `n_clusters` is a fraction of the sample.
+: Fraction of the pool that k-means is fitted on, drawn at random with the run seed. Every structure then gets the cluster of the nearest centroid. A float `n_clusters` is a fraction of the sample. If the features of the sample need more than 80 % of the free memory of the node, Genarris prints a warning and fits on the largest sample that fits.
 
 `group_by_asu` : `bool` | default = `False`.
 : If `True`, cluster the crystals of each ASU separately, as in `[ap]`.

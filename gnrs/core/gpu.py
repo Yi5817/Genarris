@@ -24,7 +24,6 @@ from mpi4py import MPI
 logger = logging.getLogger(__name__)
 
 # MPI tags for worker/feeder communication
-TAG_WORK_REQUEST = 100
 TAG_WORK_DATA = 101
 TAG_WORK_RESULT = 102
 TAG_SHUTDOWN = 103
@@ -68,7 +67,6 @@ class GPUDeviceManager:
 
         node_comm = comm.Split_type(MPI.COMM_TYPE_SHARED)
         self.local_rank = node_comm.Get_rank()
-        self.local_size = node_comm.Get_size()
         node_comm.Free()
 
         self.num_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
@@ -134,13 +132,6 @@ class GPUDeviceManager:
         return self._is_worker
 
     @property
-    def is_feeder(self) -> bool:
-        """
-        Whether this rank is a CPU feeder.
-        """
-        return not self._is_worker
-
-    @property
     def num_workers(self) -> int:
         """
         Total number of GPU worker ranks.
@@ -153,20 +144,6 @@ class GPUDeviceManager:
         Total number of CPU feeder ranks.
         """
         return len(self._feeder_ranks)
-
-    @property
-    def worker_ranks(self) -> list[int]:
-        """
-        List of all worker rank IDs.
-        """
-        return list(self._worker_ranks)
-
-    @property
-    def feeder_ranks(self) -> list[int]:
-        """
-        List of all feeder rank IDs.
-        """
-        return list(self._feeder_ranks)
 
     def assigned_worker(self) -> int:
         """

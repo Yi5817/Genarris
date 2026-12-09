@@ -43,31 +43,15 @@ class DescriptorABC(abc.ABC):
 
     def run(self, xtal: Atoms) -> None:
         """
-        Run the descriptor computation workflow.
-
-        1. Initialize
-        2. Compute descriptor
-        3. Finalize
+        Compute the descriptor of one structure.
 
         Args:
             xtal: Crystal structure
         """
-        self.initialize()
         self.compute(xtal)
-        self.finalize()
-
-    @abc.abstractmethod
-    def initialize(self) -> None:
-        """
-        Initialize for descriptor computation.
-        """
 
     @abc.abstractmethod
     def compute(self, xtal: Atoms) -> None:
         """
         Compute descriptor for a crystal structure.
         """
-
-    @abc.abstractmethod
-    def finalize(self) -> None:
-        pass

@@ -29,7 +29,6 @@ class WINDOWSelection(SelectionABC):
         """
         Initialize the window selection process.
         """
-        self.logger = logger
         # Number of structures to select from each cluster
         self.max_structs = self.settings.get("max_structs")
         # Energy range above minimum energy to include structures

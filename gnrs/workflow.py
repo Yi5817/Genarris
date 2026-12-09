@@ -247,7 +247,6 @@ class Genarris:
         self.gnrs_info["tmp_dir"] = os.path.join(self.work_dir, "tmp")
 
         # Initialize data containers
-        self.gnrs_info["energy_list"] = []
         self.gnrs_info["genarris_start_time"] = time.time()
         self.gnrs_info["size"] = self.size
         self.gnrs_info["restart"] = self.restart

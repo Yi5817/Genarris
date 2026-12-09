@@ -102,12 +102,6 @@ class ClusterSelectionTask(TaskABC):
         gout.emit("Selection Settings:")
         super().print_settings(task_set[self.slct_name])
 
-    def create_folders(self) -> None:
-        """
-        Create folders needed for the task.
-        """
-        super().create_folders()
-
     def perform_task(self, task_set: dict) -> None:
         """
         Execute the cluster selection task.
@@ -187,6 +181,7 @@ class ClusterSelectionTask(TaskABC):
             )
             for xtal in self.structs.values():
                 xtal.info[self.clstr_name] = "0_center"
+                xtal.info.pop(feature, None)
             return 1
         clusters_tol = settings.get("clusters_tol")
         if type(clusters_tol) is float:
@@ -195,12 +190,6 @@ class ClusterSelectionTask(TaskABC):
         for xtal in self.structs.values():
             xtal.info.pop(feature, None)
         return n_clusters
-
-    def collect_results(self) -> None:
-        """
-        Collect and save the results of the task.
-        """
-        super().collect_results()
 
     def analyze(self) -> None:
         """
@@ -239,19 +228,28 @@ class ClusterSelectionTask(TaskABC):
         n_structs = DistributedStructs(self.structs).get_num_structs()
         n_sample = int(n_structs * fraction)
         max_samples = settings.pop("max_samples", None)
-        need = self.clstr.fit_bytes(n_sample, self.comm.size, settings)
+        feature = settings["feature_name"]
+        n_features = self.comm.allreduce(
+            max(
+                (np.size(x.info.get(feature, ())) for x in self.structs.values()),
+                default=0,
+            ),
+            op=MPI.MAX,
+        )
+        need = self.clstr.fit_bytes(n_sample, n_features, self.comm.size, settings)
         free = self.comm.bcast(psutil.virtual_memory().available, root=0)
-        if need > free:
+        # Use at most 80 % of the free memory
+        if need > 0.8 * free:
             if max_samples is None:
-                # The memory grows with the square of the sample; use 80 %
-                max_samples = int(n_sample * (0.8 * free / need) ** 0.5)
+                scale = (0.8 * free / need) ** (1 / self.clstr.fit_power)
+                max_samples = int(n_sample * scale)
             gout.warning(
                 f"Clustering {n_sample} structures needs about {need / 1e9:.1f} GB, "
                 f"but {free / 1e9:.1f} GB are free. Clustering a sample of "
                 f"at most {max_samples} structures."
             )
             n_sample = min(n_sample, max_samples)
-            need = self.clstr.fit_bytes(n_sample, self.comm.size, settings)
+            need = self.clstr.fit_bytes(n_sample, n_features, self.comm.size, settings)
         message = f"Fitting the clusters on {n_sample} of {n_structs} structures."
         if need:
             message += (
@@ -277,7 +275,6 @@ class ClusterSelectionTask(TaskABC):
         Args:
             selection_settings: Selection task settings
         """
-        selection_settings["final_num_cluster"] = self.final_num_cluster
         calc = self.slct(self.comm, selection_settings)
         calc.run(self.structs)
         return

@@ -36,14 +36,6 @@ def mkdir(dir_path: str) -> None:
         os.makedirs(dir_path, exist_ok=True)
 
 
-def rmdir(dir_path: str) -> None:
-    """
-    Remove a directory if it exists.
-    """
-    if is_master and os.path.exists(dir_path):
-        os.remove(dir_path)
-
-
 def setup_main_folders(gnrs_info: dict) -> None:
     """
     Setup Genarris folder structure by creating tmp and structure directories.

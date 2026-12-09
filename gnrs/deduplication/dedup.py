@@ -1,9 +1,10 @@
 """
 Duplicate structure removal with a similarity check from ``matchers``.
 
-Structures are grouped by space group for computational efficiency,
-then within each space group a reference structure is broadcast to all MPI ranks
-and compared against the remaining candidates in parallel.
+Structures are grouped (by space group, and by parent ASU with
+``group_by_asu``) for computational efficiency, then within each group a
+reference structure is broadcast to all MPI ranks and compared against the
+remaining candidates in parallel.
 
 This source code is licensed under the BSD-3-Clause license found in the
 LICENSE file in the root directory of this source tree.
@@ -78,15 +79,7 @@ def _scatter_structs(pool: dict[str, Atoms]) -> dict[str, Atoms]:
     scatter_list = None
     if gp.is_master:
         items = list(pool.items())
-        n = len(items)
-        per_rank = n // gp.size
-        remainder = n % gp.size
-        scatter_list = []
-        start = 0
-        for r in range(gp.size):
-            chunk = per_rank + (1 if r < remainder else 0)
-            scatter_list.append(dict(items[start : start + chunk]))
-            start += chunk
+        scatter_list = [dict(items[r :: gp.size]) for r in range(gp.size)]
     return gp.comm.scatter(scatter_list, root=0)
 
 

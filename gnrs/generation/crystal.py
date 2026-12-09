@@ -86,14 +86,10 @@ class CRYSTALGenerator(GeneratorABC):
         if isinstance(self.spg_distribution, list):
             task_set["spg_distribution_type"] = "custom"
 
-        self.ucv_mean = task_set.pop(
-            "ucv_mean", task_set.pop("unit_cell_volume_mean", None)
-        )
-        self.ucv_std = task_set.pop(
-            "ucv_std", task_set.pop("unit_cell_volume_std", None)
-        )
-        self.ucv_mult = task_set.pop("ucv_mult", task_set.pop("volume_mult", 1.5))
-        self.sr = task_set.pop("sr", task_set.pop("specific_radius_proportion", 0.95))
+        self.ucv_mean = task_set.pop("ucv_mean", None)
+        self.ucv_std = task_set.pop("ucv_std", None)
+        self.ucv_mult = task_set.pop("ucv_mult")
+        self.sr = task_set.pop("sr")
         self._predict_cell_volume(task_set["z"])
         task_set["ucv_mean"] = self.ucv_mean
         task_set["ucv_std"] = self.ucv_std
@@ -149,16 +145,11 @@ class CRYSTALGenerator(GeneratorABC):
             calc_dir: Folder cgenarris runs in
             asu: Asymmetric unit that cgenarris places instead of the molecule
         """
-        # Copy molecule to tmp/generation folder
-        # Save number of atoms in the molecule in rtm_set
-        self.gnrs_info["n_atoms_in_mol"] = []
-        for i, mpth in enumerate(self.gnrs_info["molecule_path"]):
-            mol = Molecule.read(mpth)
-            gen_mol_path = os.path.join(calc_dir, "geometry.in")
-            self.gnrs_info["n_atoms_in_mol"].append(len(mol))
-            mol.write(gen_mol_path, format="aims")
-        if asu is not None:
-            asu.write(gen_mol_path, format="aims")
+        # cgenarris places one rigid unit: the ASU, or the single molecule
+        unit = asu
+        if unit is None:
+            unit = Molecule.read(self.gnrs_info["molecule_path"][0])
+        unit.write(os.path.join(calc_dir, "geometry.in"), format="aims")
 
         # Check if only selected spacegroups are requested
         # And create spg file for the given spg
@@ -281,7 +272,7 @@ class CRYSTALGenerator(GeneratorABC):
         Predict the unit cell volume.
 
         Args:
-            Z: Number of molecules in the unit cell
+            Z: Number of asymmetric units in the unit cell
         """
         # Estimate unit cell volume and send it to other cores
         if self.ucv_mean == "predict" and self.is_master:

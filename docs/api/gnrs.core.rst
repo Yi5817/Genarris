@@ -61,6 +61,13 @@ gnrs.core.molecule
    :members:
    :show-inheritance:
 
+gnrs.core.batch
+~~~~~~~~~~~~~~~
+
+.. automodule:: gnrs.core.batch
+   :members:
+   :show-inheritance:
+
 gnrs.core.gpu
 ~~~~~~~~~~~~~
 

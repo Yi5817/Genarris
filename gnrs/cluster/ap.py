@@ -65,10 +65,6 @@ class APCluster(ClusterABC):
         self.ids_file = self.tsk_set.get("ids_file", "ids.dat")
         self.simmat_file = self.tsk_set.get("simmat_file", "similarity_matrix.dat")
         self.feature_file = self.tsk_set.get("feature_file", "acsf.dat")
-        # Internal variables
-        self.preference = None
-        self.success_rank = None
-        self.final_n_clusters = None
         # AP model
         self.ap_model = None
         self.max_ap_attempts = self.tsk_set.get("max_ap_attempts", 10)
@@ -85,14 +81,17 @@ class APCluster(ClusterABC):
             key=self.rank,
         )
 
+    fit_power = 2
+
     @staticmethod
-    def fit_bytes(n_samples: int, n_ranks: int, settings: dict) -> int:
+    def fit_bytes(n_samples: int, n_features: int, n_ranks: int, settings: dict) -> int:
         """
         Estimated memory of the fit on one node in bytes. Every AP worker
         holds the float32 similarity matrix and six work arrays of that size.
 
         Args:
             n_samples: Number of structures to fit on
+            n_features: Length of the feature vector (not used)
             n_ranks: Number of MPI ranks
             settings: Task settings
         """
@@ -100,14 +99,13 @@ class APCluster(ClusterABC):
 
     def initialize(self) -> None:
         """
-        Initialize the clustering by gathering crystal structures and computing similarity matrix.
+        Prepare the fit on the sample. Collective.
 
         This method:
-        1. Gathers structures from all processes
-        2. Computes or loads feature vectors
-        3. Computes or loads similarity matrix
-        4. Sets up preference range for AP clustering
-        5. Initializes the AP model
+        1. Gathers the feature vectors of the sample to rank 0
+        2. Writes the similarity matrix to a file that the AP workers map,
+           or reuses the file of an earlier run on the same features
+        3. Sets up the preference range for AP clustering
         """
         local_features = np.array(
             [xtal.info[self.feature_name][0, :] for xtal in self.sample.values()]

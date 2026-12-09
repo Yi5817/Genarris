@@ -47,11 +47,6 @@ class AIMSEnergy(EnergyCalculatorABC):
         self.settings.update(self.tsk_set["energy_settings"])
         self.calc = Aims(profile=self.profile, **self.settings)
 
-    def initialize(self) -> None:
-        """
-        Initialize the energy calculator.
-        """
-
     def structure_calc(self, xtal: Atoms, directory: str, relax: bool = False) -> Aims:
         """
         Calculator of one structure, with its own folder and k grid.
@@ -110,8 +105,3 @@ class AIMSEnergy(EnergyCalculatorABC):
         """
         xtal.calc = self.structure_calc(xtal, self.name)
         xtal.info[self.energy_name] = xtal.get_potential_energy()
-
-    def finalize(self) -> None:
-        """
-        Finalize the energy calculator.
-        """

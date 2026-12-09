@@ -41,13 +41,17 @@ class ClusterABC(abc.ABC):
         self.is_master = self.rank == 0
         self.tsk_set = task_settings
 
+    # fit_bytes grows with n_samples to this power
+    fit_power = 1
+
     @staticmethod
-    def fit_bytes(n_samples: int, n_ranks: int, settings: dict) -> int:
+    def fit_bytes(n_samples: int, n_features: int, n_ranks: int, settings: dict) -> int:
         """
         Estimated memory of the fit on one node in bytes; 0 if it is small.
 
         Args:
             n_samples: Number of structures to fit on
+            n_features: Length of the feature vector
             n_ranks: Number of MPI ranks
             settings: Task settings
         """

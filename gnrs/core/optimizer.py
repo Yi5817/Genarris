@@ -16,44 +16,27 @@ __group__ = "https://www.noamarom.com/"
 import abc
 import logging
 import math
-from collections import deque
-from collections.abc import Callable, Collection
 
 import numpy as np
 from ase.atoms import Atoms
 from mpi4py import MPI
 
-import gnrs.output as gout
+from gnrs.core.batch import BatchRunner
 from gnrs.core.gpu import GPUDeviceManager
 from gnrs.gnrsutil.core import check_no_changes_in_covalent_matrix
 
 logger = logging.getLogger(__name__)
 
-# MPI tags specific to optimization worker/feeder (offset from energy tags)
-TAG_OPT_DATA = 200
-TAG_OPT_RESULT = 201
-TAG_OPT_SHUTDOWN = 202
 
-
-class GeometryOptimizerABC(abc.ABC):
+class GeometryOptimizerABC(BatchRunner, abc.ABC):
     """
-    Abstract class for Geometry optimization methods.
-
-    Supports three execution modes:
-    1. Direct mode (ranks <= GPUs or CPU-only calculators):
-    Every rank runs the optimizer locally.
-
-    2. Worker/feeder mode (ranks > GPUs, GPU-based calculators):
-    Worker ranks run optimizations on GPU.  Feeder ranks send
-    structures to their assigned worker and receive optimized
-    results back.
-
-    3. Serial DFT mode:
-    Only rank 0 runs optimizations.  Results are broadcast to all
-    ranks.  Use when the DFT binary needs the full allocation.
+    Abstract class for Geometry optimization methods. ``run_batch`` and its
+    three execution modes come from ``BatchRunner``.
 
     All optimizers should inherit this class.
     """
+
+    _batch_task = "optimization"
 
     def __init__(
         self,
@@ -137,228 +120,21 @@ class GeometryOptimizerABC(abc.ABC):
             return False
         return True
 
-    def run_batch(
-        self,
-        structs: dict[str, Atoms],
-        on_structure_done: Callable[[str, Atoms], None] | None = None,
-        done: Collection[str] = (),
-    ) -> None:
+    def _result(self, xtal: Atoms) -> tuple[dict, np.ndarray, np.ndarray]:
         """
-        Run optimization on a batch of structures. Structures whose optimization
-        failed are removed from ``structs`` and counted; they are not reported
-        to ``on_structure_done``.
-
-        Args:
-            structs: structure dictionary
-            on_structure_done: used for checkpoint saves; called with the
-                name and structure of every optimization completed on this
-                rank
-            done: names of structures already completed by this task (e.g.
-                restored from a checkpoint); they are skipped
+        Info, positions and cell: what a rank needs back for a structure
+        another rank optimized.
         """
-        if self._dft_serial_mode:
-            failed = self._serial_dft_batch(structs, on_structure_done, done)
-        elif not self._use_worker_feeder:
-            failed = []
-            for name, xtal in structs.items():
-                if name in done:
-                    continue
-                if not self._try_run(name, xtal):
-                    failed.append(name)
-                elif on_structure_done is not None:
-                    on_structure_done(name, xtal)
-        elif self._gpu_mgr.is_worker:
-            failed = self._worker_loop(structs, on_structure_done, done)
-        else:
-            failed = self._feeder_loop(structs, on_structure_done, done)
+        return xtal.info.copy(), np.array(xtal.positions), np.array(xtal.cell)
 
-        for name in failed:
-            del structs[name]
-        n_failed = self.comm.allreduce(len(failed))
-        if n_failed:
-            gout.warning(
-                f"{n_failed} structure(s) failed optimization and were "
-                "removed. Genarris.log lists them."
-            )
-        self.comm.Barrier()
-
-    def _serial_dft_batch(
-        self,
-        structs: dict[str, Atoms],
-        on_structure_done: Callable[[str, Atoms], None] | None,
-        done: Collection[str],
-    ) -> list[str]:
+    def _apply(self, xtal: Atoms, result: tuple[dict, np.ndarray, np.ndarray]) -> None:
         """
-        Serial DFT mode: only rank 0 runs optimizations.
-
-        Returns:
-            Names of this rank's structures whose optimization failed.
+        Store the geometry and info another rank optimized.
         """
-        local_items = [(n, x) for n, x in structs.items() if n not in done]
-        all_items = self.comm.gather(local_items, root=0)
-
-        results: dict[str, tuple[dict, np.ndarray, np.ndarray]] | None = None
-        if self.is_master:
-            flat = [(n, x) for rank_items in all_items for n, x in rank_items]
-            logger.info(
-                "dft_mode=serial: rank 0 optimizing %d structures",
-                len(flat),
-            )
-            results = {}
-            for name, xtal in flat:
-                if not self._try_run(name, xtal):
-                    continue
-                results[name] = (
-                    xtal.info.copy(),
-                    np.array(xtal.positions),
-                    np.array(xtal.cell),
-                )
-                if on_structure_done is not None:
-                    on_structure_done(name, xtal)
-
-        results = self.comm.bcast(results, root=0)
-
-        for name, xtal in structs.items():
-            if name in results:
-                info, positions, cell = results[name]
-                xtal.info.update(info)
-                xtal.positions = positions
-                xtal.cell = cell
-        return [n for n, _ in local_items if n not in results]
-
-    def _worker_loop(
-        self,
-        local_structs: dict[str, Atoms],
-        on_structure_done: Callable[[str, Atoms], None] | None,
-        done: Collection[str],
-    ) -> list[str]:
-        """
-        GPU worker: interleave local computation with feeder requests
-
-        Returns:
-            Names of this rank's structures whose optimization failed.
-        """
-        my_feeders = set(self._gpu_mgr.assigned_feeders())
-
-        local_queue: deque[tuple[str, Atoms]] = deque(
-            (name, xtal) for name, xtal in local_structs.items() if name not in done
-        )
-        failed = []
-
-        while local_queue or my_feeders:
-            served = self._drain_feeder_requests(my_feeders)
-
-            if local_queue:
-                name, xtal = local_queue.popleft()
-                if not self._try_run(name, xtal):
-                    failed.append(name)
-                elif on_structure_done is not None:
-                    on_structure_done(name, xtal)
-                continue
-
-            if my_feeders and not served:
-                status = MPI.Status()
-                data = self.comm.recv(
-                    source=MPI.ANY_SOURCE,
-                    tag=MPI.ANY_TAG,
-                    status=status,
-                )
-                self._handle_worker_msg(
-                    data,
-                    status.Get_source(),
-                    status.Get_tag(),
-                    my_feeders,
-                )
-        return failed
-
-    def _drain_feeder_requests(self, active_feeders: set[int]) -> bool:
-        """
-        Non-blocking: serve all pending feeder messages
-
-        Returns:
-            True if at least one message was processed
-        """
-        served_any = False
-        while True:
-            status = MPI.Status()
-            has_msg = self.comm.iprobe(
-                source=MPI.ANY_SOURCE,
-                tag=MPI.ANY_TAG,
-                status=status,
-            )
-            if not has_msg:
-                break
-            data = self.comm.recv(
-                source=status.Get_source(),
-                tag=status.Get_tag(),
-            )
-            self._handle_worker_msg(
-                data,
-                status.Get_source(),
-                status.Get_tag(),
-                active_feeders,
-            )
-            served_any = True
-        return served_any
-
-    def _handle_worker_msg(
-        self,
-        data: object,
-        source: int,
-        tag: int,
-        active_feeders: set[int],
-    ) -> None:
-        """
-        Process a single message received by a worker from a feeder.
-        """
-        if tag == TAG_OPT_SHUTDOWN:
-            active_feeders.discard(source)
-            return
-
-        if tag == TAG_OPT_DATA:
-            name, xtal = data
-            # None reports a failed optimization to the feeder
-            result = None
-            if self._try_run(name, xtal):
-                result = (
-                    xtal.info.copy(),
-                    np.array(xtal.positions),
-                    np.array(xtal.cell),
-                )
-            self.comm.send((name, result), dest=source, tag=TAG_OPT_RESULT)
-
-    def _feeder_loop(
-        self,
-        local_structs: dict[str, Atoms],
-        on_structure_done: Callable[[str, Atoms], None] | None,
-        done: Collection[str],
-    ) -> list[str]:
-        """
-        CPU feeder: delegate optimization to assigned GPU worker.
-
-        Returns:
-            Names of this rank's structures whose optimization failed.
-        """
-        worker = self._gpu_mgr.assigned_worker()
-        failed = []
-
-        for name, xtal in local_structs.items():
-            if name in done:
-                continue
-            self.comm.send((name, xtal), dest=worker, tag=TAG_OPT_DATA)
-            _, result = self.comm.recv(source=worker, tag=TAG_OPT_RESULT)
-            if result is None:
-                failed.append(name)
-                continue
-            info, positions, cell = result
-            xtal.info.update(info)
-            xtal.positions = positions
-            xtal.cell = cell
-            if on_structure_done is not None:
-                on_structure_done(name, xtal)
-
-        self.comm.send(None, dest=worker, tag=TAG_OPT_SHUTDOWN)
-        return failed
+        info, positions, cell = result
+        xtal.info.update(info)
+        xtal.positions = positions
+        xtal.cell = cell
 
     def initialize(self) -> None:
         """

@@ -194,28 +194,6 @@ class MoleculeBonding:
 
         return cutoff_matrix
 
-    def get_cutoff_matrix_vdw(self, vdw_mult=0.85):
-        """
-        Returns NxN matrix expressing a cutoff distance between intermolecular
-        contacts in a crystal system of the given molecule. Only uses vdw
-        contact distances.
-
-        Arguments
-        ---------
-        vdw_mult: float
-            Multiplicative factor for the cutoff distance
-            for vdw type contacts.
-            A cutoff value of 0.85 is well supported by statistical analysis
-            for these types of contacts.
-        """
-        # Get pair_key_matrix and construct initial vdw cutoff
-        pair_key_matrix = construct_pair_keys(self.ele)
-        cutoff_matrix = np.zeros(pair_key_matrix.shape)
-        for index, value in np.ndenumerate(pair_key_matrix):
-            cutoff_matrix[index] = intermolecular_dist["vdw"][value]
-        cutoff_matrix = cutoff_matrix * vdw_mult
-        return cutoff_matrix
-
     def get_crystal_cutoff_matrix(self, nmpc, vdw_mult=0.85):
         """
         Copies the intermolecular distance matrix from

@@ -149,7 +149,6 @@ class TaskABC(abc.ABC):
             Task settings dictionary
         """
 
-    @abc.abstractmethod
     def print_settings(self, task_set: dict) -> None:
         """
         Print task settings in a formatted table.
@@ -159,7 +158,6 @@ class TaskABC(abc.ABC):
         """
         gout.print_dict_table(task_set, ["Option", "Value"])
 
-    @abc.abstractmethod
     def create_folders(self) -> None:
         """
         Create the folder structure required for the task.
@@ -200,7 +198,6 @@ class TaskABC(abc.ABC):
             task_set: Task settings dictionary
         """
 
-    @abc.abstractmethod
     def collect_results(self) -> None:
         """
         Collect and save the results of the task. Collective.

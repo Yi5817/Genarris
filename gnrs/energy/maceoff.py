@@ -14,8 +14,6 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-from ase import Atoms
-
 from gnrs.core.energy import EnergyCalculatorABC
 
 
@@ -36,20 +34,3 @@ class MACEOFFEnergy(EnergyCalculatorABC):
 
             model_size = self.tsk_set.get("model_size", "large")
             self.calc = mace_off(model=model_size, device=self.device)
-
-    def initialize(self) -> None:
-        """
-        Initialize the energy calculator.
-        """
-
-    def compute(self, xtal: Atoms) -> None:
-        """
-        Compute the energy of the crystal.
-        """
-        xtal.calc = self.calc
-        xtal.info[self.energy_name] = xtal.get_potential_energy()
-
-    def finalize(self) -> None:
-        """
-        Finalize the energy calculator.
-        """

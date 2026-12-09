@@ -24,7 +24,6 @@ from gnrs.core.task import TaskABC
 from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.structs import DistributedStructs
 
-AVAILABLE_CALCULATORS = ["DFTB", "AIMS", "MACEOFF", "UMA", "VASP", "AIMNET"]
 logger = logging.getLogger(__name__)
 
 
@@ -54,16 +53,9 @@ class EnergyCalculationTask(TaskABC):
         """
         super().__init__(comm, config, gnrs_info, instance_id=instance_id)
         self.energy_name = energy_method.lower()
-        self.energy_class = self.energy_name.upper() + "Energy"
-        self.energy_file = f"gnrs.energy.{self.energy_name}"
-
-        try:
-            energy_module = importlib.import_module(self.energy_file)
-            self.energy_calc = getattr(energy_module, self.energy_class)
-        except (ImportError, AttributeError):
-            logger.error("Unable to find requested energy calculation method.")
-            logger.error(f"Available calculators: {AVAILABLE_CALCULATORS}")
-            raise
+        # The registry has checked the name: gnrs/energy/<name>.py, <NAME>Energy
+        energy_module = importlib.import_module(f"gnrs.energy.{self.energy_name}")
+        self.energy_calc = getattr(energy_module, f"{self.energy_name.upper()}Energy")
 
     def initialize(self) -> None:
         """
@@ -79,18 +71,6 @@ class EnergyCalculationTask(TaskABC):
         Pack the settings for the energy calculation task.
         """
         return self.settings(self.energy_name)
-
-    def print_settings(self, task_settings: dict) -> None:
-        """
-        Print the settings for the energy calculation task.
-        """
-        super().print_settings(task_settings)
-
-    def create_folders(self) -> None:
-        """
-        Create the folders for the energy calculation task.
-        """
-        super().create_folders()
 
     def perform_task(self, task_settings: dict) -> None:
         """
@@ -134,12 +114,6 @@ class EnergyCalculationTask(TaskABC):
             on_structure_done=partial(self.dsdict.checkpoint_save, self.rank_calc_dir),
             done=self.dsdict.done,
         )
-
-    def collect_results(self) -> None:
-        """
-        Collect the results from the energy calculation task.
-        """
-        super().collect_results()
 
     def analyze(self) -> None:
         """

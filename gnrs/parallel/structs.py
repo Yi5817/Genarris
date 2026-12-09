@@ -42,7 +42,6 @@ class DistributedStructs:
             ValueError: If structs is not a dictionary
         """
         self.structs = structs
-        self.logger = logger
         # Names completed by the current task, see ``done``
         self._done: set[str] = set()
 
@@ -160,19 +159,6 @@ class DistributedStructs:
         if n_missing:
             stats["Missing"] = n_missing
         return stats
-
-    def find_spg(self, tol: float = 0.001) -> None:
-        """
-        Finds the space group of all structures.
-        Space group number is stored in info["spg"]
-
-        Args:
-            tol: Tolerance for symmetry finding
-        """
-        from ase.spacegroup.spacegroup import get_spacegroup
-
-        for struct in self.structs.values():
-            struct.info["spg"] = get_spacegroup(struct, symprec=tol).no
 
     @property
     def done(self) -> set[str]:
@@ -309,7 +295,7 @@ class DistributedStructs:
                 if name in combined:
                     combined[name] = xtal
                     done.add(name)
-            self.logger.debug(f"Read {len(done)} structures from checkpoints")
+            logger.debug(f"Read {len(done)} structures from checkpoints")
             chunks = self._balanced_chunks(combined, done, gp.size)
 
         self.structs = gp.comm.scatter(chunks, root=0)
