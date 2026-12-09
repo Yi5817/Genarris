@@ -48,6 +48,30 @@ fix_sym         = True
 
 ---
 
+## `native`
+
+Relaxation of the atoms and the unit cell by the DFT code itself, in
+submitted SLURM jobs: task `native_aims`. The DFT settings come from the
+section of the code (`[aims]`), the relaxation keys from
+`gnrs/energy/presets/aims/relax.yaml`, and the job settings from `[slurm]`.
+See [Submitted jobs](energy.md#submitted-jobs). The energy of the relaxed
+structure is stored as `native_aims`.
+
+```ini
+[native]
+skip_bond_check = False
+```
+
+`skip_bond_check` : `bool` | default = `False`.
+: Skip the covalent-bond check after the relaxation. Structures whose
+  bonding changed are dropped otherwise.
+
+`struct_path` : `str` | default = `None`.
+: `structures.json` to read instead of the previous task's pool. Only the
+  first `native` task of the workflow reads it.
+
+---
+
 ## `bfgs`
 
 Wrapper around

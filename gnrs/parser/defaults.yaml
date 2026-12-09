@@ -76,6 +76,11 @@ bfgs: &bfgs
 
 lbfgs: *bfgs
 
+# relaxation by the DFT code itself (native_aims); always submitted
+native:
+  struct_path: null
+  skip_bond_check: false
+
 uma:
   model_name: uma-s-1p1
   task_name: omc
@@ -99,11 +104,24 @@ aimnet:
 aims:
   command: required
   species_dir: required
+  xc: null
+  dispersion: null
+  k_length: 25
   energy_settings_path: null
   num_cores: null
   mpi_launcher: mpirun
   dft_mode: parallel
   use_slurm: false
+  submit: false
+
+# open: extra keys go to sbatch through submitit (e.g. account, mem, qos)
+slurm:
+  partition: null
+  nodes: 1
+  tasks_per_node: null
+  time: null
+  setup: null
+  max_running: null
 
 # open
 vasp:

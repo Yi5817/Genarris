@@ -12,11 +12,13 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import logging
+import os
 import subprocess
 
 logger = logging.getLogger(__name__)
 
 _VALID_LAUNCHERS = {"mpirun", "srun", "ibrun", "none"}
+_OPEN_MPI_ENV = ("OMPI_", "PMIX_", "PRTE_", "ORTE_")
 
 
 def build_dft_command(task_settings: dict, rank: int) -> str:
@@ -50,6 +52,10 @@ def build_dft_command(task_settings: dict, rank: int) -> str:
         return f"ibrun {binary}"
 
     # launcher == "mpirun"
+    # Open MPI refuses a nested mpirun while the variables of the parent run
+    # are set; the running Python process no longer reads them
+    for key in [k for k in os.environ if k.startswith(_OPEN_MPI_ENV)]:
+        del os.environ[key]
     if dft_mode == "serial":
         return f"mpirun -np {num_cores} {binary}"
 
@@ -72,4 +78,4 @@ def _get_slurm_host(rank: int) -> str:
     """
     cmd = "scontrol show hostname $SLURM_JOB_NODELIST"
     all_hosts = subprocess.check_output(cmd, shell=True).decode().strip().split("\n")
-    return all_hosts[rank + 1]
+    return all_hosts[(rank + 1) % len(all_hosts)]

@@ -21,6 +21,7 @@ from mpi4py import MPI
 
 import gnrs.output as gout
 from gnrs.core.task import TaskABC
+from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.structs import DistributedStructs
 
 AVAILABLE_CALCULATORS = ["DFTB", "AIMS", "MACEOFF", "UMA", "VASP", "AIMNET"]
@@ -95,13 +96,29 @@ class EnergyCalculationTask(TaskABC):
         """
         Perform the energy calculation task.
         """
-        if "energy_settings_path" in task_settings:
-            set_file = task_settings["energy_settings_path"]
-            with open(set_file) as jfile:
+        task_settings["energy_settings"] = {}
+        if task_settings.get("energy_settings_path"):
+            with open(task_settings["energy_settings_path"]) as jfile:
                 task_settings["energy_settings"] = json.load(jfile)
 
-        # Create and change dirs
         os.chdir(self.calc_dir)
+        if task_settings.get("submit"):
+            calc = self.energy_calc(self.comm, task_settings, self.energy_name)
+            results = run_submitted(
+                self.comm,
+                self.structs,
+                self.calc_dir,
+                self.config.get("slurm", {}),
+                calc.job_command,
+                calc.write_inputs,
+                calc.read_output,
+            )
+            for name, final in results.items():
+                energy = final.get_potential_energy()
+                self.structs[name].info[self.energy_name] = energy
+            return
+
+        # Create and change dirs
         dir_name = "rank_" + str(self.rank)
         if not os.path.exists(dir_name):
             os.mkdir(dir_name)

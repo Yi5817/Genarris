@@ -31,6 +31,9 @@ _ENERGY_METHODS = {"maceoff", "uma", "aimnet", "aims", "vasp", "dftb"}
 
 _OPTIMIZERS = {"bfgs", "lbfgs"}
 
+# Codes with their own relaxation: native_aims, native_vasp (submitted jobs)
+_NATIVE_CODES = {"aims", "vasp"}
+
 _RIGID_PRESS_OPTIMIZERS = {"rigid_press", "symm_rigid_press"}
 
 _CLUSTERERS = {"ap", "kmeans"}
@@ -51,6 +54,13 @@ class UnknownTaskError(ValueError):
 class WorkflowError(ValueError):
     """
     Raised for a config or run state the workflow cannot continue from.
+    """
+
+
+class TaskPending(Exception):
+    """
+    Raised by a task that waits for submitted jobs. The workflow stops
+    without an error and the task runs again on the next ``--restart``.
     """
 
 
@@ -236,6 +246,10 @@ def resolve_task(task_name: str) -> tuple[tuple[str, str], tuple]:
             if energy_method in _ENERGY_METHODS:
                 return _TASK_TYPES["optimize"], (opt, energy_method)
 
+    # relaxation by the DFT code itself: native_aims, native_vasp
+    if name.startswith("native_") and name[7:] in _NATIVE_CODES:
+        return _TASK_TYPES["optimize"], ("native", name[7:])
+
     # 4) SPE: maceoff, uma, vasp, ...
     if name in _ENERGY_METHODS:
         return _TASK_TYPES["energy"], (name,)
@@ -275,6 +289,7 @@ OPEN_SECTIONS = (
     "bfgs",
     "lbfgs",
     "kmeans",
+    "slurm",
 )
 
 # Types of required keys; other keys take the type of their default.

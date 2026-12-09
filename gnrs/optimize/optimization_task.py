@@ -22,7 +22,9 @@ from mpi4py import MPI
 import gnrs.output as gout
 from gnrs.core.registry import merge_settings, resolve_tasks
 from gnrs.core.task import TaskABC
+from gnrs.gnrsutil.core import check_no_changes_in_covalent_matrix
 from gnrs.gnrsutil.molecule_bonding import get_vdw_distance_cutoff_matrix
+from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.io import read_parallel
 from gnrs.parallel.structs import DistributedStructs
 
@@ -91,7 +93,9 @@ class GeometryOptimizationTask(TaskABC):
             self.structs = read_parallel(spath)
 
         # Log the optimizer being used
-        if self.energy_method is not None:
+        if self.opt_name == "native":
+            gout.emit(f"Relaxing with {self.energy_method} in submitted jobs.")
+        elif self.energy_method is not None:
             gout.emit(
                 f"Using ASE {self.opt_name} optimizer with {self.energy_method} energy method."
             )
@@ -136,11 +140,12 @@ class GeometryOptimizationTask(TaskABC):
         Raises:
             ImportError: If the requested optimization method or energy calculator is not found.
         """
-        # Check if optimization method is implemented
+        # Check if optimization method is implemented; native has no optimizer
         self.opt_file = f"gnrs.optimize.{self.opt_name}"
         try:
-            opt_module = importlib.import_module(self.opt_file)
-            self.opt_calc = getattr(opt_module, self.opt_class)
+            if self.opt_name != "native":
+                opt_module = importlib.import_module(self.opt_file)
+                self.opt_calc = getattr(opt_module, self.opt_class)
         except (ImportError, AttributeError):
             logger.error("Unable to find requested optimization method.")
             logger.error(f"Available methods: {AVAILABLE_METHODS}")
@@ -224,11 +229,15 @@ class GeometryOptimizationTask(TaskABC):
         gpu_mgr = None
         dft_serial = False
         if self.energy_method is not None:
+            self.energy_set["energy_settings"] = {}
             set_file = self.energy_set.get("energy_settings_path")
             if set_file is not None:
                 with open(set_file) as jfile:
                     self.energy_set["energy_settings"] = json.load(jfile)
             ec_obj = self.energy_calc(self.comm, self.energy_set, self.energy_method)
+            if self.opt_name == "native":
+                self._relax_submitted(ec_obj, task_set["skip_bond_check"])
+                return
             e_calc = ec_obj.get_calculator()
             gpu_mgr = ec_obj._gpu_mgr
             dft_serial = ec_obj._dft_serial_mode
@@ -259,6 +268,36 @@ class GeometryOptimizationTask(TaskABC):
             on_structure_done=partial(self.dsdict.checkpoint_save, self.rank_calc_dir),
             done=self.dsdict.done,
         )
+        self._remove_broken_structures()
+        gout.emit("Completed optimizations.")
+
+    def _relax_submitted(self, code, skip_bond_check: bool) -> None:
+        """
+        Relax every structure with the DFT code itself, one job per structure.
+
+        Args:
+            code: Energy calculator of the DFT code
+            skip_bond_check: Keep the structures whose covalent bonds changed
+        """
+        results = run_submitted(
+            self.comm,
+            self.structs,
+            self.calc_dir,
+            self.config.get("slurm", {}),
+            code.job_command,
+            partial(code.write_inputs, relax=True),
+            code.read_output,
+        )
+        for name, final in results.items():
+            xtal = self.structs[name]
+            initial = xtal.copy()
+            xtal.set_cell(final.cell)
+            xtal.positions = final.positions
+            xtal.info[self.task_name] = final.get_potential_energy()
+            if not skip_bond_check:
+                xtal.info["native_bonds_intact"] = check_no_changes_in_covalent_matrix(
+                    initial, xtal
+                )
         self._remove_broken_structures()
         gout.emit("Completed optimizations.")
 

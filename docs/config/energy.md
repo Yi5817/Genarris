@@ -193,9 +193,25 @@ use_slurm             = False
 `species_dir` : `str`.
 : Path to the FHI-aims `species_defaults` directory.
 
-`energy_settings_path` : `str`.
+`xc` : `str` | default = `None`.
+: Functional with shipped `control.in` settings: `pbe`. The file is
+  `gnrs/energy/presets/aims/xc/pbe.yaml`.
+
+`dispersion` : `str` | default = `None`.
+: Dispersion correction added to the settings: `d3` (D3 with zero damping)
+  or `mbd` (many-body dispersion). The files are in
+  `gnrs/energy/presets/aims/dispersion/`.
+
+`k_length` : `float` | default = `25`.
+: Sets the k grid of each crystal: `ceil(k_length / a)` points along a lattice
+  vector of length `a` in Angstrom. Use `25` with light and `30` with tight
+  species defaults. It has no effect when the settings contain `k_grid`.
+
+`energy_settings_path` : `str` | default = `None`.
 : Path to a JSON file with FHI-aims settings
   (passed to [`ase.calculators.aims.Aims`](https://docs.ase-lib.org/ase/calculators/FHI-aims.html)).
+  Its keys override the shipped settings of `xc` and `dispersion`. Give
+  `xc`, this file, or both.
 
 :::{dropdown} Example `aims_settings.json`
 :icon: file-code
@@ -248,6 +264,68 @@ use_slurm             = False
 : When `mpi_launcher` is `mpirun` and `dft_mode` is `parallel`, parse
   SLURM node list and pin each rank to a specific host. Ignored when
   `mpi_launcher` is `srun` or `none`, or when `dft_mode` is `serial`.
+
+`submit` : `bool` | default = `False`.
+: Submit the calculations as SLURM jobs instead of running them inside the
+  Genarris job. See [Submitted jobs](#submitted-jobs).
+
+---
+
+## Submitted jobs
+
+With `[aims] submit = True`, and always for `native_aims`, Genarris does not
+run the DFT code itself. It writes the input files of every structure to
+`tmp/<task>/<structure>/`, submits one SLURM job array with one array job per
+structure (through [submitit](https://github.com/facebookincubator/submitit)),
+prints the job id and stops. Run `gnrs` again with `--restart` when the jobs
+have ended: it reads the results and continues with the next task. If some
+jobs still run, it reports how many and stops again. A structure whose job
+failed is removed from the pool with a warning.
+
+Each array job runs `mpi_launcher -np num_cores command` in the folder of its
+structure. The job scripts and logs are in `tmp/<task>/slurm/`.
+
+```ini
+[aims]
+command        = /path/to/aims.x
+species_dir    = /path/to/species_defaults/defaults_2020/light
+xc             = pbe
+dispersion     = mbd
+num_cores      = 64
+submit         = True
+
+[slurm]
+partition      = compute
+nodes          = 1
+tasks_per_node = 64
+time           = 2-00:00:00
+setup          = ["module load intel", "module load intelmpi", "ulimit -s unlimited"]
+max_running    = 50
+```
+
+`partition` : `str` | default = `None`.
+: SLURM partition. `None` uses the default partition of the cluster.
+
+`nodes` : `int` | default = `1`.
+: Nodes of each job.
+
+`tasks_per_node` : `int` | default = `None`.
+: MPI tasks per node of each job. Set it to match `num_cores`.
+
+`time` : `str` | default = `None`.
+: Wall time limit of each job, in a format `sbatch --time` accepts
+  (e.g. `2-00:00:00`, or minutes as `120`).
+
+`setup` : `list[str]` | default = `None`.
+: Shell lines that run in the job before the DFT command, e.g.
+  `module load` lines.
+
+`max_running` : `int` | default = `None`.
+: Largest number of array jobs that run at the same time. `None` sets no
+  limit.
+
+Other keys in `[slurm]` go to `sbatch` through submitit, e.g. `account`,
+`qos`, `mem`, `constraint`.
 
 ---
 

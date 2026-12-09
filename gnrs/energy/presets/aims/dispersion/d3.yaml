@@ -1,0 +1,3 @@
+# control.in key for the D3 dispersion correction with zero damping.
+
+d3: damping=zero

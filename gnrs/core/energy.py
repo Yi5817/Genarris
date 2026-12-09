@@ -119,6 +119,8 @@ class EnergyCalculatorABC(abc.ABC):
             True if the energy was computed.
         """
         try:
+            # DFT calculators run every structure in a folder with this name
+            self.name = name
             self.run(xtal)
             energy = xtal.info[self.energy_name]
             if not math.isfinite(energy):

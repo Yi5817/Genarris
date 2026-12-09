@@ -30,6 +30,7 @@ from gnrs import __version__
 from gnrs.core import folders
 from gnrs.core.logging import GenarrisLogger
 from gnrs.core.registry import (
+    TaskPending,
     WorkflowError,
     check_workflow,
     gpu_tasks,
@@ -80,6 +81,17 @@ class Genarris:
             self.attempt_restart()
         else:
             self._check_previous_run()
+        # A completed GPU task does not stop a later job on CPU nodes
+        gpu = [
+            task
+            for task in self.gpu_tasks
+            if not self.restart_manager.is_task_completed(task)
+        ]
+        if gpu:
+            import torch
+
+            if not self.comm.allreduce(torch.cuda.is_available(), MPI.LOR):
+                raise WorkflowError(f"{gpu[0]} needs a GPU; none visible.")
 
         gp.base_seed = self.gnrs_info["seed"]
         gout.emit(f"Random seed: {gp.base_seed}")
@@ -158,11 +170,7 @@ class Genarris:
         if error is not None:
             raise WorkflowError(error)
         self.gnrs_info["set_overrides"] = overrides
-        if gpu:
-            import torch
-
-            if not self.comm.allreduce(torch.cuda.is_available(), MPI.LOR):
-                raise WorkflowError(f"{gpu[0]} needs a GPU; none visible.")
+        self.gpu_tasks = gpu
         self.config = config
         self.config_warnings = warnings
         if self.is_master:
@@ -353,7 +361,11 @@ class Genarris:
                     *spec.extra_args,
                     instance_id=spec.instance_id,
                 )
-                task.run()
+                try:
+                    task.run()
+                except TaskPending as pending:
+                    gout.emit(f"Stopped at task {spec.instance_id}: {pending}")
+                    return
                 self.restart_manager.write()
                 if spec.task_type.startswith(_POOL_LEVEL):
                     check_if_exp_found(self.config, task)

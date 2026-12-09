@@ -36,6 +36,7 @@ dependencies = [
     "rdkit",
     "scikit-learn",
     "psutil",
+    "submitit",
     "pyyaml",
     "dscribe",
 ]
@@ -73,4 +74,5 @@ include = ["gnrs*"]
 [tool.setuptools.package-data]
 "gnrs.parser" = ["*.yaml", "examples/*.conf"]
 "gnrs.gnrsutil" = ["*.yaml"]
+"gnrs.energy.presets" = ["*/*.yaml", "*/*/*.yaml"]
 "gnrs.cgenarris" = ["**/*.c", "**/*.h", "**/*.i", "VERSION"]

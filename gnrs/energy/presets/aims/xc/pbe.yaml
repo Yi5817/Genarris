@@ -1,0 +1,19 @@
+# control.in keys for a PBE single point with FHI-aims.
+# The k grid is set per structure from [aims] k_length.
+
+xc: pbe
+spin: none
+relativistic: atomic_zora scalar
+charge: 0
+occupation_type: gaussian 0.01
+mixer: pulay
+n_max_pulay: 8
+charge_mix_param: 0.2
+sc_accuracy_rho: 1.0e-05
+sc_accuracy_eev: 1.0e-03
+sc_accuracy_etot: 1.0e-06
+sc_accuracy_forces: 1.0e-04
+sc_iter_limit: 10000
+KS_method: parallel
+empty_states: 6
+basis_threshold: 1.0e-05

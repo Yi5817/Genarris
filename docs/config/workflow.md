@@ -33,6 +33,8 @@ tasks = ['crystal_generation', 'symm_rigid_press', 'dedup', 'maceoff', 'acsf', '
   - BFGS geometry optimization with an energy calculator (e.g. `bfgs_maceoff`)
 * - `lbfgs_<energy_method>`
   - LBFGS geometry optimization with an energy calculator (e.g. `lbfgs_aims`)
+* - `native_aims`
+  - Relaxation by FHI-aims itself, in submitted SLURM jobs. See {doc}`optimizers`.
 * - `energy_method`
   - Single-point energy with `energy_method` Available: `maceoff`, `uma`, `aimnet`, `aims`, `vasp`, `dftb`.
 * - `acsf`
