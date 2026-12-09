@@ -161,6 +161,8 @@ class Genarris:
                 if self.from_task is not None and self.from_task not in ids:
                     raise WorkflowError(not_a_task("--from", self.from_task, ids))
                 gpu = gpu_tasks(config, specs)
+                # In the try: a wrong log_level is a config error
+                self.Genlogger.reset_loglevel(config["master"]["log_level"])
             except Exception as exc:
                 self.logger.debug("config check failed", exc_info=True)
                 error = str(exc)
@@ -173,8 +175,6 @@ class Genarris:
         self.gpu_tasks = gpu
         self.config = config
         self.config_warnings = warnings
-        if self.is_master:
-            self.Genlogger.reset_loglevel(config["master"]["log_level"])
 
     def _overrides(self, flags: list[str]) -> dict:
         """

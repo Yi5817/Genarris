@@ -1,5 +1,5 @@
-# control.in keys added to a preset for calc_type = relax:
-# relaxation of the atoms and the unit cell.
+# control.in keys added for native_aims:
+# relaxation of the atoms and the unit cell by FHI-aims.
 
 relax_geometry: trm 1e-2
 relax_unit_cell: full

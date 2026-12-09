@@ -73,7 +73,7 @@ class GeometryOptimizerABC(abc.ABC):
             task_set: Optimization settings
             opt_name: Optimizer
             energy_method: Energy calculation method
-            energy_calc: ASE calculator
+            energy_calc: Returns the ASE calculator of a structure
             gpu_mgr: GPU device manager
             dft_serial_mode: If True, only rank 0 runs optimizations and
             results are broadcast to all ranks.

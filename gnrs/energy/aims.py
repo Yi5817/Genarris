@@ -69,6 +69,12 @@ class AIMSEnergy(EnergyCalculatorABC):
             settings["k_grid"] = [math.ceil(k_length / a) for a in xtal.cell.lengths()]
         return Aims(profile=self.profile, directory=directory, **settings)
 
+    def get_calculator(self, xtal: Atoms) -> Aims:
+        """
+        Calculator for an ASE optimizer, with the k grid of the structure.
+        """
+        return self.structure_calc(xtal, ".")
+
     def write_inputs(self, xtal: Atoms, directory: str, relax: bool = False) -> None:
         """
         Write control.in and geometry.in of one structure.

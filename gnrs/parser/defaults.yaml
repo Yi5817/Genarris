@@ -121,6 +121,7 @@ slurm:
   tasks_per_node: null
   time: null
   setup: null
+  job_array: false
   max_running: null
 
 # open

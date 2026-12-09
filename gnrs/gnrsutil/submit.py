@@ -1,5 +1,5 @@
 """
-Run a DFT code for every structure as a SLURM job array, with submitit.
+Run a DFT code for every structure as one SLURM job each, with submitit.
 
 This source code is licensed under the BSD-3-Clause license found in the
 LICENSE file in the root directory of this source tree.
@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import pickle
 import shlex
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -39,6 +40,7 @@ def make_executor(
         cluster: submitit cluster; None is SLURM where sbatch exists
     """
     params = {**load_defaults()["slurm"], **slurm}
+    del params["job_array"]  # read by run_submitted, not an sbatch option
     params = {_RENAMES.get(k, k): v for k, v in params.items() if v is not None}
     # The DFT command starts MPI itself
     params.setdefault("use_srun", False)
@@ -88,12 +90,18 @@ def run_submitted(
             pool = {name: xtal for part in pool for name, xtal in part.items()}
             folders = [str(task_dir / name) for name in pool]
             for xtal, folder in zip(pool.values(), folders):
+                shutil.rmtree(folder, ignore_errors=True)
                 write_inputs(xtal, folder)
             executor = make_executor(task_dir / "slurm", slurm, cluster)
             # The job imports only submitit: no MPI starts before the DFT command
             run = submitit.helpers.CommandFunction(["bash", "-c"])
             scripts = [f"cd {shlex.quote(f)} && {command}" for f in folders]
-            jobs = executor.map_array(run, scripts)
+            if slurm.get("job_array"):
+                # One sbatch call; the cluster limits the size of an array
+                jobs = executor.map_array(run, scripts)
+            else:
+                # One sbatch call per structure
+                jobs = [executor.submit(run, script) for script in scripts]
             jobs_file.write_bytes(pickle.dumps(dict(zip(pool, jobs))))
             message = f"Submitted {len(jobs)} jobs, first job id {jobs[0].job_id}."
     elif comm.rank == 0:
@@ -119,4 +127,7 @@ def run_submitted(
             f"{n_failed} job(s) gave no result; the structures were removed. "
             "Genarris.log lists them."
         )
+    # No result at all: the next run submits again, e.g. with a fixed command
+    if comm.allreduce(len(results)) == 0 and comm.rank == 0:
+        jobs_file.unlink()
     return results

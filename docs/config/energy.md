@@ -202,10 +202,12 @@ use_slurm             = False
   or `mbd` (many-body dispersion). The files are in
   `gnrs/energy/presets/aims/dispersion/`.
 
-`k_length` : `float` | default = `25`.
+`k_length` : `int` | default = `25`.
 : Sets the k grid of each crystal: `ceil(k_length / a)` points along a lattice
   vector of length `a` in Angstrom. Use `25` with light and `30` with tight
   species defaults. It has no effect when the settings contain `k_grid`.
+  `bfgs_aims` and `lbfgs_aims` set the grid the same way, from the cell
+  before the relaxation.
 
 `energy_settings_path` : `str` | default = `None`.
 : Path to a JSON file with FHI-aims settings
@@ -276,15 +278,17 @@ use_slurm             = False
 With `submit = True` in `[aims]` or `[vasp]`, and always for `native_aims` and
 `native_vasp`, Genarris does not
 run the DFT code itself. It writes the input files of every structure to
-`tmp/<task>/<structure>/`, submits one SLURM job array with one array job per
-structure (through [submitit](https://github.com/facebookincubator/submitit)),
-prints the job id and stops. Run `gnrs` again with `--restart` when the jobs
+`tmp/<task>/<structure>/`, submits one SLURM job per
+structure, or one job array with `[slurm] job_array = True` (through [submitit](https://github.com/facebookincubator/submitit)),
+prints the first job id and stops. Run `gnrs` again with `--restart` when the jobs
 have ended: it reads the results and continues with the next task. If some
 jobs still run, it reports how many and stops again. A structure whose job
 failed is removed from the pool with a warning.
 
-Each array job runs `mpi_launcher -np num_cores command` in the folder of its
-structure. The job scripts and logs are in `tmp/<task>/slurm/`.
+Each job runs `mpi_launcher -np num_cores command` in the folder of its
+structure. The job scripts and logs are in `tmp/<task>/slurm/`. If no job
+gave a result (e.g. a wrong `command`), the next `--restart` submits the jobs
+again.
 
 ```ini
 [aims]
@@ -301,7 +305,6 @@ nodes          = 1
 tasks_per_node = 64
 time           = 2-00:00:00
 setup          = ["module load intel", "module load intelmpi", "ulimit -s unlimited"]
-max_running    = 50
 ```
 
 `partition` : `str` | default = `None`.
@@ -313,17 +316,23 @@ max_running    = 50
 `tasks_per_node` : `int` | default = `None`.
 : MPI tasks per node of each job. Set it to match `num_cores`.
 
-`time` : `str` | default = `None`.
+`time` : `str`.
 : Wall time limit of each job, in a format `sbatch --time` accepts
-  (e.g. `2-00:00:00`, or minutes as `120`).
+  (e.g. `2-00:00:00`, or minutes as `120`). Required when a task submits jobs.
 
 `setup` : `list[str]` | default = `None`.
 : Shell lines that run in the job before the DFT command, e.g.
   `module load` lines.
 
+`job_array` : `bool` | default = `False`.
+: `False` submits one job per structure, with one `sbatch` call each. `True`
+  submits all structures as one job array with one `sbatch` call. The cluster
+  limits the size of a job array (`MaxArraySize`) and the number of submitted
+  jobs per user.
+
 `max_running` : `int` | default = `None`.
-: Largest number of array jobs that run at the same time. `None` sets no
-  limit.
+: With `job_array = True`: largest number of array jobs that run at the same
+  time. `None` uses the submitit default of 256.
 
 Other keys in `[slurm]` go to `sbatch` through submitit, e.g. `account`,
 `qos`, `mem`, `constraint`.

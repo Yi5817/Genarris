@@ -32,7 +32,8 @@ def print_status(config_path: str, task: str = "") -> int:
             info = json.load(rfile).get("gnrs_info", {})
     config = UserSettingsParser(config_path).load_config()
     apply_overrides(config, info.get("set_overrides", {}))
-    specs, kinds, warnings = check_workflow(config)
+    # A run that started keeps its own copy of the molecule files
+    specs, kinds, warnings = check_workflow(config, restart=bool(info))
     ids = [spec.instance_id for spec in specs]
     if task and task not in ids:
         raise WorkflowError(not_a_task("--status", task, ids))

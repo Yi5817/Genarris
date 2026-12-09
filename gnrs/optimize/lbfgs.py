@@ -48,7 +48,7 @@ class LBFGSOptimizer(GeometryOptimizerABC):
             xtal: ASE Atoms object
         """
         # Assign the calculator to the structure
-        xtal.calc = self.energy_calc
+        xtal.calc = self.energy_calc(xtal)
         if self.fix_sym and xtal.pbc.all():
             xtal.set_constraint(FixSymmetry(xtal))
         if self.cell_opt and xtal.pbc.all():

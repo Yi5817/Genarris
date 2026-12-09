@@ -177,7 +177,8 @@ class ClusterSelectionTask(TaskABC):
         sample = self._draw_sample(settings)
         n_structs = DistributedStructs(sample).get_num_structs()
         if type(settings["n_clusters"]) is float:
-            settings["n_clusters"] = int(n_structs * settings["n_clusters"])
+            # At least 1: a small group must not ask for 0 clusters
+            settings["n_clusters"] = max(1, int(n_structs * settings["n_clusters"]))
         # A pool below n_clusters is one cluster; the selection still runs
         if n_structs < settings["n_clusters"]:
             gout.warning(

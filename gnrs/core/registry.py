@@ -111,7 +111,7 @@ def resolve_tasks(task_list: list[str]) -> list[TaskSpec]:
     Raises:
         WorkflowError: For an invalid or repeated label.
     """
-    counts = Counter(name for name in task_list if "@" not in name)
+    counts = Counter(name.strip().lower() for name in task_list if "@" not in name)
     seen = {}
     specs = []
 
@@ -132,7 +132,7 @@ def resolve_tasks(task_list: list[str]) -> list[TaskSpec]:
                     f"Task '{instance_id}' appears twice in [workflow] tasks. "
                     "Labels must be unique."
                 )
-        elif counts[raw_name] > 1:
+        elif counts[task_type] > 1:
             idx = seen.get(task_type, 0) + 1
             seen[task_type] = idx
             instance_id = f"{task_type}_{idx}"
@@ -469,6 +469,32 @@ def _check_section(
             )
 
 
+def _check_dft(config: dict, spec: TaskSpec) -> None:
+    """
+    Check the settings of a task that runs FHI-aims or VASP.
+    """
+    code = spec.extra_args[-1] if spec.extra_args else None
+    if code not in _NATIVE_CODES:
+        return
+    iid = spec.instance_id
+    settings = merge_settings(config, spec, code)
+    if settings["mpi_launcher"] != "none" and settings.get("num_cores") is None:
+        raise WorkflowError(
+            f"[{code}] num_cores is required for {iid} unless mpi_launcher = none."
+        )
+    optimizer = spec.extra_args[0] if spec.module == "gnrs.optimize" else None
+    submits = optimizer == "native" or (optimizer is None and settings["submit"])
+    if submits and config.get("slurm", {}).get("time") is None:
+        raise WorkflowError(f"[slurm] time is required: {iid} submits SLURM jobs.")
+    if code == "vasp" and settings.get("xc") and optimizer in _OPTIMIZERS:
+        raise WorkflowError(
+            f"{iid} takes the VASP settings from [vasp] energy_settings_path, not "
+            "from xc. Use native_vasp, or remove xc."
+        )
+    if code == "vasp" and submits and not settings.get("xc"):
+        raise WorkflowError(f"[vasp] xc is required: {iid} submits SLURM jobs.")
+
+
 def _check_files(config: dict, restart: bool) -> None:
     """
     ``molecule_path`` is a list of files that exist (unless restarting), and
@@ -524,7 +550,7 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
             kind = "crystal"
         elif kind is None:
             optimizer = spec.extra_args[0] if spec.module == "gnrs.optimize" else None
-            if optimizer and config.get(optimizer, {}).get("struct_path"):
+            if optimizer and merge_settings(config, spec, optimizer).get("struct_path"):
                 kind = "crystal"
             else:
                 raise WorkflowError(
@@ -541,6 +567,7 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
                 f"{task} scores by density, but the pool holds ASUs from "
                 "asu_generation. Use window, or move it after crystal_generation."
             )
+        _check_dft(config, spec)
         if task_type == "dedup":
             method = merge_settings(config, spec, task_type).get("method")
             if method is not None and _DEDUP_METHODS.get(method) != kind:
@@ -568,6 +595,8 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
                     )
             if section in _CLUSTERERS:
                 keys.add(section)
+                # The cluster task deletes the feature after it has the labels
+                keys.discard(settings.get("feature_name"))
         if spec.module == "gnrs.energy" or (
             len(spec.extra_args) == 2 and spec.module == "gnrs.optimize"
         ):

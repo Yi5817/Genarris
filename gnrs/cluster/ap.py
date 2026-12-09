@@ -136,7 +136,7 @@ class APCluster(ClusterABC):
             # Reuse cached files only if they were built from the same
             # structure pool: stale files from a previous run would key
             # the cluster assignments by old structure IDs.
-            use_cache = self._cache_is_valid(ids_array, n_samples, n_features)
+            use_cache = self._cache_is_valid(ids_array, all_features)
             if not use_cache and any(
                 os.path.exists(f)
                 for f in (self.feature_file, self.simmat_file, self.ids_file)
@@ -424,22 +424,20 @@ class APCluster(ClusterABC):
         gout.emit("Completed AP clustering.\n")
         gout.emit("")
 
-    def _cache_is_valid(
-        self, ids_array: np.ndarray, n_samples: int, n_features: int
-    ) -> bool:
+    def _cache_is_valid(self, ids_array: np.ndarray, features: np.ndarray) -> bool:
         """
         Check whether the cached feature/similarity/ID files match the
         current structure pool.
 
         Args:
             ids_array: IDs of the current structures.
-            n_samples: Number of structures.
-            n_features: Feature vector length.
+            features: Feature vectors of the current structures, float32.
 
         Returns:
             True if all three cache files exist, have the expected sizes,
-            and the cached IDs equal the current structure IDs.
+            and the cached IDs and features equal the current ones.
         """
+        n_samples, n_features = features.shape
         itemsize = np.dtype(np.float32).itemsize
         expected_sizes = {
             self.feature_file: n_samples * n_features * itemsize,
@@ -456,7 +454,13 @@ class APCluster(ClusterABC):
         cached_ids = np.memmap(
             self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
         )
-        return bool(np.array_equal(cached_ids, ids_array))
+        # The IDs hash the geometry only: a changed descriptor keeps the IDs
+        cached_features = np.memmap(
+            self.feature_file, dtype="float32", mode="r", shape=features.shape
+        )
+        return np.array_equal(cached_ids, ids_array) and np.array_equal(
+            cached_features, features
+        )
 
     def _affinity_propagation(self, pref: float, pref_range: list) -> dict:
         """

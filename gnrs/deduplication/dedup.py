@@ -115,7 +115,8 @@ def dedup_group(
         energy_key: Key in Atoms.info for energy, or None.
 
     Returns:
-        {name: Atoms} — unique structures in the space group.
+        {name: Atoms} — unique structures of the group, on master; empty on
+        the other ranks.
     """
     kept = {}
     chunk = _scatter_structs(pool if gp.is_master else {})
@@ -150,5 +151,4 @@ def dedup_group(
 
             logger.debug(f"Group {group}: remaining pool: {len(pool)}")
 
-    kept = gp.comm.bcast(kept, root=0)
     return kept

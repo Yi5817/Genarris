@@ -340,9 +340,12 @@ class EnergyCalculatorABC(abc.ABC):
         Initialize the energy calculations.
         """
 
-    def get_calculator(self) -> Any:
+    def get_calculator(self, xtal: Atoms) -> Any:
         """
-        Returns the calculator.
+        Returns the calculator an ASE optimizer attaches to a structure.
+
+        Args:
+            xtal: Structure that is optimized
         """
         return self.calc
 

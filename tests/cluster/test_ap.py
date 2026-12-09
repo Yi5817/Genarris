@@ -35,6 +35,9 @@ def test_sixteen_character_ids_survive_the_cache(tmp_path: Path) -> None:
         cache = np.memmap(ap.ids_file, IDS_DTYPE, "w+", shape=ids_array.shape)
         cache[:] = ids_array
         cache.flush()
-        assert ap._cache_is_valid(ids_array, n_samples, n_features)
+        features = np.zeros((n_samples, n_features), dtype=np.float32)
+        assert ap._cache_is_valid(ids_array, features)
+        # Same structures, other descriptor values: the cache is stale
+        assert not ap._cache_is_valid(ids_array, features + 1)
         assert list(np.memmap(ap.ids_file, IDS_DTYPE, "r", shape=(2,))) == ids
     comm.Barrier()

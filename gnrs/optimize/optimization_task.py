@@ -87,7 +87,7 @@ class GeometryOptimizationTask(TaskABC):
         logger.info(f"Starting geometry optimization task: {iid}")
 
         # If struct_path specified, use it instead of default
-        spath = self.config[self.opt_name].get("struct_path")
+        spath = self.settings(self.opt_name).get("struct_path")
         if spath is not None and self._reads_struct_path():
             logger.info(f"Reading from user given file {spath}")
             self.structs = read_parallel(spath)
@@ -238,7 +238,7 @@ class GeometryOptimizationTask(TaskABC):
             if self.opt_name == "native":
                 self._relax_submitted(ec_obj, task_set["skip_bond_check"])
                 return
-            e_calc = ec_obj.get_calculator()
+            e_calc = ec_obj.get_calculator
             gpu_mgr = ec_obj._gpu_mgr
             dft_serial = ec_obj._dft_serial_mode
         else:
@@ -248,6 +248,8 @@ class GeometryOptimizationTask(TaskABC):
         os.chdir(self.calc_dir)
         dir_name = f"rank_{self.rank}"
         os.makedirs(dir_name, exist_ok=True)
+        # Each rank runs in its own folder: DFT codes and ASE write files there
+        os.chdir(dir_name)
         self.rank_calc_dir = os.path.join(self.calc_dir, dir_name)
         self._load_checkpoints()
 

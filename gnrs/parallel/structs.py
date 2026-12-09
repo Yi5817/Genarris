@@ -219,7 +219,8 @@ class DistributedStructs:
             Number of files removed.
         """
         n_removed = 0
-        for save_file in Path(path).glob("rank_*/*.ckpt"):
+        # jobs.pkl: the record of submitted DFT jobs (gnrs.gnrsutil.submit)
+        for save_file in [*Path(path).glob("rank_*/*.ckpt"), Path(path) / "jobs.pkl"]:
             if save_file.is_file():
                 save_file.unlink(missing_ok=True)
                 n_removed += 1
