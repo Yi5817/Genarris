@@ -15,7 +15,10 @@ import errno
 import hashlib
 import logging
 import os
+from collections.abc import Callable, Iterator
 from contextlib import suppress
+from itertools import islice
+from typing import TextIO
 
 from ase import Atoms
 from ase.io.jsonio import decode, encode
@@ -35,16 +38,7 @@ def read_geometry_out(file_path: str) -> dict:
     Returns:
         Dictionary mapping IDs to Atoms objects.
     """
-    if gp.is_master:
-        with open(file_path) as gfile:
-            str_data = gfile.read()
-        str_data = str_data.split("#######  END  STRUCTURE #######")
-        str_data = str_data[:-1]
-        str_data = _make_scatterable_form(str_data)
-    else:
-        str_data = None
-
-    str_data = gp.comm.scatter(str_data, root=0)
+    str_data = _scatter_file(file_path, _geometry_blocks)
     struct_dict = {}
     for str_geo in str_data:
         xtal = str2atoms(str_geo.split("\n"))
@@ -134,20 +128,28 @@ def write_parallel(file_path: str, struct_dict: dict) -> None:
         struct_dict: Dictionary of structures to write
     """
     str_list = [encode_struct(k, v) for k, v in struct_dict.items()]
-    str_list = gp.comm.gather(str_list, root=0)
     if not gp.is_master:
+        gp.comm.send(str_list, dest=0)
         return
 
-    str_list = [s for sublist in str_list for s in sublist]
-    logger.info(f"Writing {len(str_list)} structures to file")
-    if str_list:
-        str_list[-1] = str_list[-1][:-2] + "\n"
     tmp_path = file_path + ".tmp"
     try:
         with open(tmp_path, "w") as wfile:
             wfile.write("{\n")
-            wfile.writelines(str_list)
+            # One rank at a time, so rank 0 never holds the whole pool
+            last, n_structs = "", 0
+            for rank in range(gp.size):
+                if rank:
+                    str_list = gp.comm.recv(source=rank)
+                if str_list:
+                    wfile.write(last)
+                    wfile.writelines(str_list[:-1])
+                    last = str_list[-1]
+                    n_structs += len(str_list)
+            # The last structure has no trailing comma
+            wfile.write(last[:-2] + "\n" if last else "")
             wfile.write("}")
+            logger.info(f"Wrote {n_structs} structures to file")
             wfile.flush()
             os.fsync(wfile.fileno())
         os.replace(tmp_path, file_path)
@@ -171,27 +173,56 @@ def read_parallel(file_path: str) -> dict:
     """
     logger.info(f"Reading structures from {file_path}")
 
-    str_list = None
-    if gp.is_master:
-        with open(file_path) as rfile:
-            # Drop the lines with the opening and closing braces
-            str_list = _make_scatterable_form(rfile.readlines()[1:-1])
-
-    str_list = gp.comm.scatter(str_list, root=0)
+    str_list = _scatter_file(file_path, _struct_lines)
     return dict(decode_struct(str_struct) for str_struct in str_list)
 
 
-def _make_scatterable_form(str_list: list) -> list:
+def _struct_lines(rfile: TextIO) -> Iterator[str]:
     """
-    Construct a list of length comm.size with padding for even distribution.
+    Structure lines of a structures.json file: all but the two brace lines.
+    """
+    next(rfile)
+    for line in rfile:
+        if line.strip() != "}":
+            yield line
+
+
+def _geometry_blocks(gfile: TextIO) -> Iterator[str]:
+    """
+    Structure blocks of a geometry.out file: the text before every end mark.
+    """
+    block = ""
+    for line in gfile:
+        before, mark, after = line.partition("#######  END  STRUCTURE #######")
+        block += before
+        if mark:
+            yield block
+            block = after
+
+
+def _scatter_file(
+    file_path: str, items: Callable[[TextIO], Iterator[str]]
+) -> list[str]:
+    """
+    Read the items of a file on rank 0 and share them evenly, in file order,
+    between the ranks. Rank 0 reads the file twice, first to count the items,
+    and holds the items of one rank at a time. Collective.
 
     Args:
-        str_list: List of strings to distribute
+        file_path: Path to the file
+        items: Yields the items of the open file
 
     Returns:
-        List of sublists for each process
+        Items of this rank
     """
-    ave, res = divmod(len(str_list), gp.size)
-    # The first ``res`` ranks get one extra item
-    bounds = [p * ave + min(p, res) for p in range(gp.size + 1)]
-    return [str_list[bounds[p] : bounds[p + 1]] for p in range(gp.size)]
+    if not gp.is_master:
+        return gp.comm.recv(source=0)
+    with open(file_path) as rfile:
+        ave, res = divmod(sum(1 for _ in items(rfile)), gp.size)
+        rfile.seek(0)
+        stream = items(rfile)
+        # The first ``res`` ranks get one extra item
+        mine = list(islice(stream, ave + (res > 0)))
+        for rank in range(1, gp.size):
+            gp.comm.send(list(islice(stream, ave + (rank < res))), dest=rank)
+    return mine
