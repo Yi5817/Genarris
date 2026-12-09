@@ -129,6 +129,7 @@ dedup:
   angle_tol: 10
   energy_key: null
   group_by_spg: true
+  group_by_asu: false
 
 acsf:
   r_cut: required
@@ -144,6 +145,7 @@ ap:
   n_clusters: required
   sample_fraction: 1.0
   max_samples: null
+  group_by_asu: false
   damping: 0.5
   max_iter: 200
   convergence_iter: 15
@@ -162,6 +164,7 @@ kmeans:
   feature_name: required
   n_clusters: required
   sample_fraction: 1.0
+  group_by_asu: false
   save_info: false
 
 center:

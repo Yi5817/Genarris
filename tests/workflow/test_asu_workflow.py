@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -52,6 +53,26 @@ spg_distribution_type = [2, 4]
 """
 
 
+PER_ASU_CONFIG = (
+    CRYSTAL_CONFIG.replace(
+        "'crystal_generation']",
+        "'crystal_generation', 'dedup', 'acsf', 'kmeans_center']",
+    )
+    + """
+[dedup]
+group_by_asu = True
+
+[acsf]
+r_cut = 6.0
+
+[kmeans]
+feature_name = acsf
+n_clusters = 2
+group_by_asu = True
+"""
+)
+
+
 def write_inputs(run_dir: Path, config: str) -> None:
     for molecule in (Path(__file__).parents[1] / "data").glob("BEDQAG_mol*.xyz"):
         shutil.copy(molecule, run_dir)
@@ -85,6 +106,22 @@ def test_crystal_generation_from_asus(
             .stat()
             .st_size
         )
+
+
+def test_dedup_and_clustering_per_asu(
+    tmp_path: Path, run_gnrs: Callable[..., subprocess.CompletedProcess]
+) -> None:
+    write_inputs(tmp_path, PER_ASU_CONFIG)
+
+    proc = run_gnrs(tmp_path)
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    asus = read_json(tmp_path / "structures" / "asu_generation" / "structures.json")
+    xtals = read_json(tmp_path / "structures" / "kmeans_center" / "structures.json")
+    # Every ASU keeps its own cluster centers: at most 2, never 0
+    kept = Counter(xtal.info["asu"] for xtal in xtals.values())
+    assert set(kept) == set(asus)
+    assert max(kept.values()) <= 2
 
 
 def test_asu_generation_workflow(

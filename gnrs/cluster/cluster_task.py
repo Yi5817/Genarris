@@ -14,6 +14,7 @@ __group__ = "https://www.noamarom.com/"
 import importlib
 import logging
 import os
+from collections import Counter
 from itertools import chain
 
 import numpy as np
@@ -120,34 +121,79 @@ class ClusterSelectionTask(TaskABC):
             self._run_selection(task_set[self.slct_name])
             return
 
-        feature = task_set[self.clstr_name]["feature_name"]
-        sample = self._draw_sample(task_set[self.clstr_name])
+        settings = task_set[self.clstr_name]
+        pool, asus = self.structs, [None]
+        group_by_asu = settings.pop("group_by_asu", False)
+        if group_by_asu:
+            before = self._count_per_asu()
+            asus = sorted(before)
+        self.final_num_cluster = 0
+        for i, asu in enumerate(asus, 1):
+            if asu is not None:
+                gout.emit(f"Clustering the crystals of ASU {asu} ({i} of {len(asus)})")
+                self.structs = {
+                    name: xtal for name, xtal in pool.items() if xtal.info["asu"] == asu
+                }
+                # AP keeps its matrix files in the current folder
+                folder = os.path.join(self.calc_dir, asu)
+                os.makedirs(folder, exist_ok=True)
+                os.chdir(folder)
+            n_clusters = self._cluster(dict(settings))
+            # Cluster numbers continue from one ASU to the next
+            for xtal in self.structs.values() if self.final_num_cluster else ():
+                label, sep, center = xtal.info[self.clstr_name].partition("_")
+                number = int(label) + self.final_num_cluster
+                xtal.info[self.clstr_name] = f"{number}{sep}{center}"
+            self.final_num_cluster += n_clusters
+        self.structs = pool
+        os.chdir(self.calc_dir)
+        self._run_selection(task_set[self.slct_name])
+        if group_by_asu:
+            after = self._count_per_asu()
+            for i, asu in enumerate(asus, 1):
+                message = f"ASU {i}/{len(asus)} {asu}: {before[asu]} -> {after[asu]}"
+                gout.emit(message)
+                logger.info(message)
+        return
+
+    def _count_per_asu(self) -> Counter:
+        """
+        Number of structures of every parent ASU in the pool. Collective.
+        """
+        local = Counter(xtal.info["asu"] for xtal in self.structs.values())
+        return sum(self.comm.allgather(local), Counter())
+
+    def _cluster(self, settings: dict) -> int:
+        """
+        Cluster ``self.structs`` and label every structure. Collective.
+
+        Args:
+            settings: Clustering settings
+
+        Returns:
+            Number of clusters
+        """
+        feature = settings["feature_name"]
+        sample = self._draw_sample(settings)
         n_structs = DistributedStructs(sample).get_num_structs()
-        if type(task_set[self.clstr_name]["n_clusters"]) is float:
-            task_set[self.clstr_name]["n_clusters"] = int(
-                n_structs * task_set[self.clstr_name]["n_clusters"]
-            )
+        if type(settings["n_clusters"]) is float:
+            settings["n_clusters"] = int(n_structs * settings["n_clusters"])
         # A pool below n_clusters is one cluster; the selection still runs
-        if n_structs < task_set[self.clstr_name]["n_clusters"]:
+        if n_structs < settings["n_clusters"]:
             gout.warning(
                 f"Total number of structures = {n_structs}, less than number "
                 "of clusters. All structures are put in one cluster."
             )
             for xtal in self.structs.values():
                 xtal.info[self.clstr_name] = "0_center"
-            self.final_num_cluster = 1
-        else:
-            clusters_tol = task_set[self.clstr_name].get("clusters_tol")
-            if type(clusters_tol) is float:
-                task_set[self.clstr_name]["clusters_tol"] = int(
-                    clusters_tol * task_set[self.clstr_name]["n_clusters"]
-                )
-            calc = self.clstr(self.comm, task_set[self.clstr_name])
-            self.final_num_cluster = calc.run(self.structs, sample)
-            for xtal in self.structs.values():
-                xtal.info.pop(feature, None)
-        self._run_selection(task_set[self.slct_name])
-        return
+            return 1
+        clusters_tol = settings.get("clusters_tol")
+        if type(clusters_tol) is float:
+            settings["clusters_tol"] = int(clusters_tol * settings["n_clusters"])
+        n_clusters = self.clstr(self.comm, settings).run(self.structs, sample)
+        for xtal in self.structs.values():
+            xtal.info.pop(feature, None)
+        return n_clusters
 
     def collect_results(self) -> None:
         """

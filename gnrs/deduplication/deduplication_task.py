@@ -19,7 +19,7 @@ from mpi4py import MPI
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
-from gnrs.deduplication.dedup import dedup_group, group_by_spg
+from gnrs.deduplication.dedup import dedup_group, group_structs
 from gnrs.deduplication.matchers import MATCHERS
 from gnrs.parallel.structs import DistributedStructs
 
@@ -88,8 +88,8 @@ class DuplicateRemovalTask(TaskABC):
         Execute the duplicate removal task.
 
         This method:
-        1. Groups structures by space group
-        2. Removes duplicates from each space group in parallel
+        1. Groups structures by parent ASU and space group, if set
+        2. Removes duplicates from each group in parallel
         3. Scatters the deduplicated pool back across ranks
 
         Args:
@@ -99,7 +99,9 @@ class DuplicateRemovalTask(TaskABC):
 
         energy_key = task_set.get("energy_key")
         periodic = self.pool_is_periodic()
-        use_spg_groups = task_set["group_by_spg"] and periodic
+        keys = ["asu"] if task_set["group_by_asu"] else []
+        if task_set["group_by_spg"] and periodic:
+            keys.append("spg")
         method = task_set.get("method") or ("pymatgen" if periodic else "rmsd")
         matcher = MATCHERS[method](task_set)
 
@@ -111,33 +113,24 @@ class DuplicateRemovalTask(TaskABC):
                 combined.update(d)
             del all_structs
 
-        if use_spg_groups:
-            spg_groups = {}
-            spg_keys = []
-            if gp.is_master:
-                spg_groups = group_by_spg(combined)
-                spg_keys = sorted(spg_groups.keys())
-                gout.emit(
-                    f"Deduplicating {len(combined)} structures across {len(spg_keys)} space groups"
-                )
-                del combined
-
-            spg_keys = gp.comm.bcast(spg_keys, root=0)
-
-            unique = {}
-            for spg in spg_keys:
-                pool = spg_groups.pop(spg, {}) if gp.is_master else {}
-                kept = dedup_group(pool, matcher, spg, energy_key)
-                unique.update(kept)
-        else:
-            if gp.is_master:
-                gout.emit(f"Deduplicating all {len(combined)} structures")
-            unique = dedup_group(
-                combined if gp.is_master else {},
-                matcher,
-                None,
-                energy_key,
+        # Without keys the whole pool is one group
+        groups = {}
+        group_keys = []
+        if gp.is_master:
+            groups = group_structs(combined, keys)
+            group_keys = sorted(groups)
+            gout.emit(
+                f"Deduplicating {len(combined)} structures in "
+                f"{len(group_keys)} groups by {keys}"
             )
+            del combined
+
+        group_keys = gp.comm.bcast(group_keys, root=0)
+
+        unique = {}
+        for group in group_keys:
+            pool = groups.pop(group, {}) if gp.is_master else {}
+            unique.update(dedup_group(pool, matcher, group, energy_key))
 
         # Scatter deduplicated pool back across ranks
         ds = DistributedStructs(unique)

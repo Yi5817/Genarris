@@ -26,20 +26,22 @@ from gnrs.deduplication.matchers import Matcher
 logger = logging.getLogger(__name__)
 
 
-def group_by_spg(structs: dict[str, Atoms]) -> dict[int, dict[str, Atoms]]:
+def group_structs(
+    structs: dict[str, Atoms], keys: list[str]
+) -> dict[tuple, dict[str, Atoms]]:
     """
-    Group structures by space group.
+    Group structures by values in ``info``, e.g. parent ASU and space group.
 
     Args:
         structs: {name: Atoms}.
+        keys: Keys in ``info`` to group by, e.g. ["asu", "spg"].
 
     Returns:
-        {spg: {name: Atoms, ...}}.
+        {(value, ...): {name: Atoms, ...}}.
     """
-    groups: dict[int, dict[str, Atoms]] = defaultdict(dict)
+    groups: dict[tuple, dict[str, Atoms]] = defaultdict(dict)
     for name, xtal in structs.items():
-        spg = xtal.info.get("spg")
-        groups[spg][name] = xtal
+        groups[tuple(xtal.info.get(key) for key in keys)][name] = xtal
     return groups
 
 
@@ -91,11 +93,11 @@ def _scatter_structs(pool: dict[str, Atoms]) -> dict[str, Atoms]:
 def dedup_group(
     pool: dict[str, Atoms],
     matcher: Matcher,
-    spg: int | None,
+    group: tuple,
     energy_key: str | None,
 ) -> dict[str, Atoms]:
     """
-    Remove duplicates from a space group in parallel. Collective.
+    Remove duplicates from one group in parallel. Collective.
 
     1. The structures are scattered across ranks once; each rank converts
         its share with matcher.prepare.
@@ -106,10 +108,10 @@ def dedup_group(
         duplicates from the pool until the pool is empty.
 
     Args:
-        pool: {name: Atoms} — all structures in this space group
+        pool: {name: Atoms} — all structures in this group
             (only meaningful on master; ignored on workers).
         matcher: The similarity check.
-        spg: Space group.
+        group: Key of the group from ``group_structs``, for the log.
         energy_key: Key in Atoms.info for energy, or None.
 
     Returns:
@@ -146,8 +148,7 @@ def dedup_group(
             best = _select(cluster, energy_key)
             kept[best] = cluster[best]
 
-            tag = f"SPG {spg}" if spg is not None else "ALL"
-            logger.debug(f"{tag}: remaining pool: {len(pool)}")
+            logger.debug(f"Group {group}: remaining pool: {len(pool)}")
 
     kept = gp.comm.bcast(kept, root=0)
     return kept

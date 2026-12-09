@@ -538,6 +538,12 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
             if section not in _CONSUMES:
                 continue
             settings = merge_settings(config, spec, section)
+            if settings.get("group_by_asu") and "asu" not in keys:
+                raise WorkflowError(
+                    f"[{section}] group_by_asu = True, but the pool of {task} "
+                    "holds no crystals built from ASUs. Put it after a "
+                    "crystal_generation that follows asu_generation."
+                )
             for key in _CONSUMES[section]:
                 value = settings.get(key)
                 if value is not None and value not in keys:

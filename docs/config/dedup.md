@@ -40,3 +40,8 @@ group_by_spg = True
 `group_by_spg` : `bool` | default = `True`.
 : Whether to group structures by space group. If `False`, all structures are
   deduplicated in one group.
+
+`group_by_asu` : `bool` | default = `False`.
+: If `True`, compare only crystals built from the same ASU. It combines with
+  `group_by_spg`: a group is then one ASU and one space group. It needs
+  crystals from a `crystal_generation` task that follows `asu_generation`.

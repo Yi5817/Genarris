@@ -49,11 +49,7 @@ class KMEANSCluster(ClusterABC):
         self.features = np.array(
             [x.info[self.feature_name][0, :] for x in self.structs.values()]
         )
-        self.kmeans = MiniBatchKMeans(
-            **self.tsk_set,
-            batch_size=len(self.features),
-            random_state=gp.base_seed,
-        )
+        self.kmeans = MiniBatchKMeans(**self.tsk_set, random_state=gp.base_seed)
         logger.info("Started kmeans clustering")
         gout.emit("Running kmeans clustering...")
 
@@ -66,7 +62,8 @@ class KMEANSCluster(ClusterABC):
         all_features = self.comm.gather(sample_features, root=0)
         if self.is_master:
             X = np.array([i for sublist in all_features for i in sublist])
-            self.kmeans.fit(X)
+            # One batch is the whole sample, for any number of ranks
+            self.kmeans.set_params(batch_size=len(X)).fit(X)
             gout.emit(f"Computed minimum inertia = {self.kmeans.inertia_}.")
         self.kmeans = self.comm.bcast(self.kmeans, root=0)
         logger.info("Completed kmeans fitting")

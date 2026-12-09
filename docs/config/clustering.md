@@ -38,6 +38,9 @@ debug_mode              = False
 `max_samples` : `int` | default = `None`.
 : Size of the sample when the fit does not fit in memory. AP needs about 28 n² bytes per AP worker for n structures. Genarris compares this with the free memory of the node before the fit. If the memory is too small, it prints a warning and fits on `max_samples` random structures. With `None`, Genarris uses the largest sample that fits in 80 % of the free memory (about 30,000 structures on a 256 GB node with 8 AP workers). The key has no effect when the memory is sufficient.
 
+`group_by_asu` : `bool` | default = `False`.
+: If `True`, cluster the crystals of each ASU separately. `n_clusters`, `sample_fraction` and `max_samples` then apply to each ASU. The selection of the task (e.g. `center`, `score`) selects from every cluster of every ASU. It needs crystals from a `crystal_generation` task that follows `asu_generation`.
+
 `damping` : `float` | default = `0.5`.
 : Damping factor for AP (between 0.5 and 1.0).
 
@@ -96,6 +99,9 @@ save_info       = False
 
 `sample_fraction` : `float` | default = `1.0`.
 : Fraction of the pool that k-means is fitted on, drawn at random with the run seed. Every structure then gets the cluster of the nearest centroid. A float `n_clusters` is a fraction of the sample.
+
+`group_by_asu` : `bool` | default = `False`.
+: If `True`, cluster the crystals of each ASU separately, as in `[ap]`.
 
 `save_info` : `bool` | default = `False`.
 : Store per-structure distance to cluster center in `xtal.info`.
