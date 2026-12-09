@@ -273,7 +273,8 @@ use_slurm             = False
 
 ## Submitted jobs
 
-With `[aims] submit = True`, and always for `native_aims`, Genarris does not
+With `submit = True` in `[aims]` or `[vasp]`, and always for `native_aims` and
+`native_vasp`, Genarris does not
 run the DFT code itself. It writes the input files of every structure to
 `tmp/<task>/<structure>/`, submits one SLURM job array with one array job per
 structure (through [submitit](https://github.com/facebookincubator/submitit)),
@@ -331,25 +332,51 @@ Other keys in `[slurm]` go to `sbatch` through submitit, e.g. `account`,
 
 ## `vasp`
 
-[VASP](https://www.vasp.at/) plane-wave DFT via the ASE calculator.
+[VASP](https://www.vasp.at/) plane-wave DFT. There are two ways to write the
+inputs:
+
+- With `xc`: the [atomate2](https://materialsproject.github.io/atomate2/)
+  input sets write INCAR, KPOINTS, POSCAR and POTCAR from the shipped INCAR
+  tags (the OMC25 settings). Install atomate2 with `pip install -e .[vasp]`
+  and set `PMG_VASP_PSP_DIR` to the POTCAR folder
+  (see the [pymatgen POTCAR setup](https://pymatgen.org/installation.html#potcar-setup)).
+  `submit = True` and `native_vasp` need this way.
+- Without `xc` (3.x): the ASE calculator writes the inputs from
+  `energy_settings_path`. `bfgs_vasp` and `lbfgs_vasp` need this way.
 
 ```ini
 [vasp]
 command               = /path/to/vasp_std
-energy_settings_path  = ./vasp_settings.json
-num_cores             = 128
+xc                    = pbe
+dispersion            = d3
+num_cores             = 64
 mpi_launcher          = mpirun
-dft_mode              = parallel
-use_slurm             = False
+submit                = True
 ```
 
 `command` : `str`.
 : Path to the VASP binary. Do **not** include `mpirun`/`srun` here;
   the MPI launcher is controlled by `mpi_launcher`.
 
-`energy_settings_path` : `str`.
-: Path to a JSON file with VASP settings
-  (passed to [`ase.calculators.vasp.Vasp`](https://docs.ase-lib.org/ase/calculators/vasp.html#id2)).
+`xc` : `str` | default = `None`.
+: Functional with shipped INCAR tags: `pbe`. The file is
+  `gnrs/energy/presets/vasp/xc/pbe.yaml`.
+
+`dispersion` : `str` | default = `None`.
+: Dispersion correction added to the tags: `d3` (D3 with zero damping,
+  `IVDW = 11`). Used with `xc`.
+
+`potcar_functional` : `str` | default = `PBE_54_W_HASH`.
+: POTCAR set, a name pymatgen knows (e.g. `PBE_54`). Used with `xc`.
+
+`submit` : `bool` | default = `False`.
+: Submit the calculations as SLURM jobs instead of running them inside the
+  Genarris job. See [Submitted jobs](#submitted-jobs).
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with VASP settings. With `xc`: INCAR tags that
+  override the shipped ones (e.g. `{"ENCUT": 600}`). Without `xc`: keywords of
+  [`ase.calculators.vasp.Vasp`](https://docs.ase-lib.org/ase/calculators/vasp.html#id2).
 
 `num_cores` : `int`.
 : CPU cores per DFT process. Required when `mpi_launcher` is not `none`.

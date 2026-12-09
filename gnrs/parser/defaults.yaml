@@ -126,6 +126,10 @@ slurm:
 # open
 vasp:
   command: required
+  xc: null
+  dispersion: null
+  potcar_functional: PBE_54_W_HASH
+  submit: false
   energy_settings_path: null
   num_cores: null
   mpi_launcher: mpirun

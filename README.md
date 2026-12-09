@@ -73,7 +73,7 @@ Genarris supports various energy calculators through the [ASE Calculator](https:
 | [AIMNet2](https://github.com/isayevlab/aimnetcentral) | MLIP | `pip install git+https://github.com/isayevlab/aimnetcentral.git` |
 | [DFTB+](https://dftbplus.org/) | Semi-Empirical | — |
 | [FHI-aims](https://fhi-aims.org/) | DFT | — |
-| [VASP](https://www.vasp.at/) | DFT | — |
+| [VASP](https://www.vasp.at/) | DFT | `pip install -e .[vasp]` for the shipped input sets |
 
 > :warning: To access gated UMA models, you need to get a HuggingFace account and request access to the [UMA model repository](https://huggingface.co/facebook/UMA).
 

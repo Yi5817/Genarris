@@ -44,6 +44,7 @@ dependencies = [
 [project.optional-dependencies]  # add optional dependencies, e.g. to be installed as pip install .[fairchem]
 fairchem = ["pandas", "fairchem-core"]
 mace = ["pandas", "mace-torch"]
+vasp = ["atomate2"]
 test = ["pytest", "packaging"]
 
 [dependency-groups]

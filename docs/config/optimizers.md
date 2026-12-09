@@ -51,11 +51,11 @@ fix_sym         = True
 ## `native`
 
 Relaxation of the atoms and the unit cell by the DFT code itself, in
-submitted SLURM jobs: task `native_aims`. The DFT settings come from the
-section of the code (`[aims]`), the relaxation keys from
-`gnrs/energy/presets/aims/relax.yaml`, and the job settings from `[slurm]`.
-See [Submitted jobs](energy.md#submitted-jobs). The energy of the relaxed
-structure is stored as `native_aims`.
+submitted SLURM jobs: tasks `native_aims` and `native_vasp`. The DFT settings
+come from the section of the code (`[aims]`, `[vasp]`), the relaxation keys
+from `gnrs/energy/presets/<code>/relax.yaml`, and the job settings from
+`[slurm]`. See [Submitted jobs](energy.md#submitted-jobs). The energy of the
+relaxed structure is stored under the task name (e.g. `native_aims`).
 
 ```ini
 [native]
