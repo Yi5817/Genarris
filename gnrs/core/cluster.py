@@ -41,6 +41,18 @@ class ClusterABC(abc.ABC):
         self.is_master = self.rank == 0
         self.tsk_set = task_settings
 
+    @staticmethod
+    def fit_bytes(n_samples: int, n_ranks: int, settings: dict) -> int:
+        """
+        Estimated memory of the fit on one node in bytes; 0 if it is small.
+
+        Args:
+            n_samples: Number of structures to fit on
+            n_ranks: Number of MPI ranks
+            settings: Task settings
+        """
+        return 0
+
     def run(self, struct_dict: dict, sample: dict | None = None) -> int:
         """
         Run the clustering workflow.

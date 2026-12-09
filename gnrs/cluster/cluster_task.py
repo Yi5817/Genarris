@@ -17,6 +17,7 @@ import os
 from itertools import chain
 
 import numpy as np
+import psutil
 from mpi4py import MPI
 
 import gnrs.output as gout
@@ -120,7 +121,7 @@ class ClusterSelectionTask(TaskABC):
             return
 
         feature = task_set[self.clstr_name]["feature_name"]
-        sample = self._draw_sample(task_set[self.clstr_name].pop("sample_fraction"))
+        sample = self._draw_sample(task_set[self.clstr_name])
         n_structs = DistributedStructs(sample).get_num_structs()
         if type(task_set[self.clstr_name]["n_clusters"]) is float:
             task_set[self.clstr_name]["n_clusters"] = int(
@@ -173,29 +174,53 @@ class ClusterSelectionTask(TaskABC):
         logger.info("Completed clustering-selection")
         super().finalize(self.task_name)
 
-    def _draw_sample(self, fraction: float) -> dict:
+    def _draw_sample(self, settings: dict) -> dict:
         """
-        Draw the random part of the pool that the clustering is fitted on.
+        Draw the random part of the pool that the clustering is fitted on:
+        ``sample_fraction`` of the pool, and at most ``max_samples`` if the
+        fit needs more memory than the node has free. Collective.
 
         Args:
-            fraction: Fraction of the pool to draw; 1 returns the whole pool
+            settings: Clustering settings; the two sample keys are removed
 
         Returns:
             Structures of this rank that are in the sample
         """
+        fraction = settings.pop("sample_fraction")
         if not 0 < fraction <= 1:
             raise ValueError(f"sample_fraction = {fraction} is not in (0, 1].")
-        if fraction == 1:
+        n_structs = DistributedStructs(self.structs).get_num_structs()
+        n_sample = int(n_structs * fraction)
+        max_samples = settings.pop("max_samples", None)
+        need = self.clstr.fit_bytes(n_sample, self.comm.size, settings)
+        free = self.comm.bcast(psutil.virtual_memory().available, root=0)
+        if need > free:
+            if max_samples is None:
+                # The memory grows with the square of the sample; use 80 %
+                max_samples = int(n_sample * (0.8 * free / need) ** 0.5)
+            gout.warning(
+                f"Clustering {n_sample} structures needs about {need / 1e9:.1f} GB, "
+                f"but {free / 1e9:.1f} GB are free. Clustering a sample of "
+                f"at most {max_samples} structures."
+            )
+            n_sample = min(n_sample, max_samples)
+            need = self.clstr.fit_bytes(n_sample, self.comm.size, settings)
+        message = f"Fitting the clusters on {n_sample} of {n_structs} structures."
+        if need:
+            message += (
+                f" Memory: about {need / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free."
+            )
+        gout.emit(message)
+        logger.info(message)
+        if n_sample == n_structs:
             return self.structs
         names = self.comm.gather(list(self.structs), root=0)
         drawn = None
         if self.is_master:
             names = sorted(chain.from_iterable(names))
             rng = np.random.default_rng(gp.base_seed)
-            n_sample = int(len(names) * fraction)
             drawn = set(rng.choice(names, n_sample, replace=False).tolist())
         drawn = self.comm.bcast(drawn, root=0)
-        gout.emit(f"Clustering a random sample of {len(drawn)} structures.")
         return {name: x for name, x in self.structs.items() if name in drawn}
 
     def _run_selection(self, selection_settings: dict) -> None:

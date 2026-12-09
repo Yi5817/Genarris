@@ -35,6 +35,9 @@ debug_mode              = False
 `sample_fraction` : `float` | default = `1.0`.
 : Fraction of the pool that AP is fitted on, drawn at random with the run seed. Every other structure then gets the cluster of the nearest exemplar. A float `n_clusters` is a fraction of the sample.
 
+`max_samples` : `int` | default = `None`.
+: Size of the sample when the fit does not fit in memory. AP needs about 28 n² bytes per AP worker for n structures. Genarris compares this with the free memory of the node before the fit. If the memory is too small, it prints a warning and fits on `max_samples` random structures. With `None`, Genarris uses the largest sample that fits in 80 % of the free memory (about 30,000 structures on a 256 GB node with 8 AP workers). The key has no effect when the memory is sufficient.
+
 `damping` : `float` | default = `0.5`.
 : Damping factor for AP (between 0.5 and 1.0).
 

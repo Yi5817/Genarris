@@ -35,6 +35,7 @@ dependencies = [
     "pymatgen>=2025.1.9",
     "rdkit",
     "scikit-learn",
+    "psutil",
     "pyyaml",
     "dscribe",
 ]

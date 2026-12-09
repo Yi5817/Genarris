@@ -14,6 +14,7 @@ from ase import Atoms
 from mpi4py import MPI
 
 import gnrs.parallel as gp
+from gnrs.cluster.ap import APCluster
 from gnrs.cluster.cluster_task import ClusterSelectionTask
 from gnrs.cluster.kmeans import KMEANSCluster
 from gnrs.selection.score import SCORESelection
@@ -36,7 +37,7 @@ def test_window_selects_from_a_pool_below_n_clusters(
     }
     pool = {k: v for part in comm.allgather(task.structs) for k, v in part.items()}
     task.calc_dir = comm.bcast(str(tmp_path), root=0)
-    task.slct = WINDOWSelection
+    task.clstr, task.slct = APCluster, WINDOWSelection
     task_set = {
         "ap": {"feature_name": "acsf", "n_clusters": 100, "sample_fraction": 1.0},
         "window": {

@@ -85,6 +85,19 @@ class APCluster(ClusterABC):
             key=self.rank,
         )
 
+    @staticmethod
+    def fit_bytes(n_samples: int, n_ranks: int, settings: dict) -> int:
+        """
+        Estimated memory of the fit on one node in bytes. Every AP worker
+        holds the float32 similarity matrix and six work arrays of that size.
+
+        Args:
+            n_samples: Number of structures to fit on
+            n_ranks: Number of MPI ranks
+            settings: Task settings
+        """
+        return 28 * n_samples**2 * min(settings.get("max_ap_workers", 8), n_ranks)
+
     def initialize(self) -> None:
         """
         Initialize the clustering by gathering crystal structures and computing similarity matrix.
@@ -333,23 +346,26 @@ class APCluster(ClusterABC):
             )
             n_attempts += 1
 
-        if converged_result is not None and converged_result["converged"]:
+        if not converged_result["converged"]:
+            raise RuntimeError(
+                "Affinity Propagation did not converge at any preference. Raise "
+                f"[ap] damping (now {self.damping}) towards 0.9, or raise "
+                f"max_iter (now {self.max_iter})."
+            )
+        n_found = converged_result["n_cluster"]
+        if abs(n_found - self.n_clusters) <= (self.clusters_tol or 0):
             gout.emit("Affinity Propagation with fixed number of clusters succeeded!")
         else:
             gout.warning(
-                f"Failed to cluster to {self.n_clusters} clusters "
-                f"with tolerance {self.clusters_tol}"
+                f"Affinity Propagation found {n_found} clusters; the target is "
+                f"{self.n_clusters} +/- {self.clusters_tol or 0}. Genarris "
+                f"continues with {n_found}. To come closer, raise [ap] "
+                "max_sampling_attempts or clusters_tol."
             )
 
         # The winning rank is identified within the AP sub-communicator.
         # Broadcast the result from the winning AP worker to all ranks
-        if converged_result is not None and converged_result["converged"]:
-            winning_ap_rank = converged_result["rank"]
-        else:
-            winning_ap_rank = 0
-
-        # Map the AP-local rank back to the global rank
-        winning_global_rank = winning_ap_rank
+        winning_global_rank = converged_result["rank"]
 
         self.result = self.comm.bcast(
             self.result if self.rank == winning_global_rank else None,
@@ -454,7 +470,7 @@ class APCluster(ClusterABC):
             clustering = self.ap_model.fit(self.sim_mat)
 
             # Check if clustering converged
-            if clustering.labels_[0] != -1:
+            if clustering.n_iter_ < self.max_iter and clustering.labels_[0] != -1:
                 break
 
             # If not converged, try a random preference value
