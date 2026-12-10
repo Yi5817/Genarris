@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import importlib
 import os
-import sys
 
 from setuptools import Extension, setup
-
-if sys.version_info < (3, 11):
-    raise SystemExit("Genarris requires Python >= 3.11")
 
 # Set location of MPI C compiler (mpicc) here:
 MPICC = os.environ.get("MPICC", "mpicc")
@@ -80,10 +76,8 @@ def get_pygenarris_sources():
             open(init, "a").close()
 
     sources = [os.path.join(CGENARRIS_PYTHON_DIR, "pygenarris_mpi.i")]
-    for src in src_pygenarris:
-        sources.append(os.path.join(pygenarris_src_dir, src))
-    for src in src_spglib:
-        sources.append(os.path.join(spglib_src_dir, src))
+    sources += [os.path.join(pygenarris_src_dir, src) for src in src_pygenarris]
+    sources += [os.path.join(spglib_src_dir, src) for src in src_spglib]
 
     include = [CGENARRIS_INCLUDE_DIR, pygenarris_src_dir, spglib_src_dir]
 
@@ -94,7 +88,9 @@ def get_pygenarris_sources():
             loaded_mod = importlib.import_module(mod)
             include.append(loaded_mod.get_include())
         except ModuleNotFoundError:
-            raise SystemExit(f"Please install {mod} before installing Genarris!")
+            raise SystemExit(
+                f"Please install {mod} before installing Genarris!"
+            ) from None
 
     return sources, include
 
@@ -134,11 +130,8 @@ def get_rigid_press_sources():
     rpress_source_dir = os.path.join(CGENARRIS_PYTHON_DIR, "rpack", "rigid_press")
     spglib_src_dir = SPGLIB_DIR
 
-    sources = []
-    for src in src_rpress:
-        sources.append(os.path.join(rpress_source_dir, src))
-    for src in src_spglib:
-        sources.append(os.path.join(spglib_src_dir, src))
+    sources = [os.path.join(rpress_source_dir, src) for src in src_rpress]
+    sources += [os.path.join(spglib_src_dir, src) for src in src_spglib]
 
     include_rpress = [
         rpress_source_dir,
@@ -153,7 +146,9 @@ def get_rigid_press_sources():
             loaded_mod = importlib.import_module(mod)
             include_rpress.append(loaded_mod.get_include())
         except ModuleNotFoundError:
-            raise SystemExit(f"Please install {mod} before installing Genarris!")
+            raise SystemExit(
+                f"Please install {mod} before installing Genarris!"
+            ) from None
 
     return sources, include_rpress
 

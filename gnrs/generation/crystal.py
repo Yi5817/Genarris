@@ -14,10 +14,9 @@ __group__ = "https://www.noamarom.com/"
 import logging
 import os
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
-from ase import Atoms
-from mpi4py import MPI
 
 import gnrs.output as gout
 import gnrs.parallel as gp
@@ -28,6 +27,10 @@ from gnrs.core.molecule import Molecule
 from gnrs.gnrsutil.molecule_bonding import get_vdw_distance_cutoff_matrix
 from gnrs.gnrsutil.volume_estimation import predict_cell_volume
 from gnrs.parallel.structs import DistributedStructs
+
+if TYPE_CHECKING:
+    from ase import Atoms
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +234,7 @@ class CRYSTALGenerator(GeneratorABC):
             np.random.SeedSequence().entropy if self.is_master else None, root=0
         )
         children = np.random.SeedSequence(entropy).spawn(len(asus))
-        for name, child in zip(sorted(asus), children):
+        for name, child in zip(sorted(asus), children, strict=True):
             asu_dir = os.path.join(calc_dir, name)
             folders.mkdir(asu_dir)
             self.write_inputs(asu_dir, asus[name])
@@ -281,7 +284,9 @@ class CRYSTALGenerator(GeneratorABC):
             start_time = time.time()
 
             pred_volume = 0.0
-            for molecule_path, st in zip(self.gnrs_info["molecule_path"], self.stoic):
+            for molecule_path, st in zip(
+                self.gnrs_info["molecule_path"], self.stoic, strict=False
+            ):
                 pred_volume += predict_cell_volume(molecule_path, seed=self.seed) * st
 
             self.ucv_mean = pred_volume * Z * self.ucv_mult

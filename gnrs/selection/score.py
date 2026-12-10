@@ -9,13 +9,16 @@ LICENSE file in the root directory of this source tree.
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
-from ase.atoms import Atoms
 from scipy.stats import rankdata
 
 import gnrs.output as gout
 from gnrs.core.selection import SelectionABC
+
+if TYPE_CHECKING:
+    from ase.atoms import Atoms
 
 logger = logging.getLogger(__name__)
 

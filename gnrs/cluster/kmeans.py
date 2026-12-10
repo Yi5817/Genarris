@@ -12,14 +12,17 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
-from mpi4py import MPI
 from sklearn.cluster import MiniBatchKMeans
 
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.cluster import ClusterABC
+
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +99,10 @@ class KMEANSCluster(ClusterABC):
             distances = self.kmeans.transform(self.features)
             labels = distances.argmin(axis=1)
             for name, label, distance in zip(
-                self.structs, labels.tolist(), distances.min(axis=1).tolist()
+                self.structs,
+                labels.tolist(),
+                distances.min(axis=1).tolist(),
+                strict=True,
             ):
                 xtal = self.structs[name]
                 xtal.info[self.cluster_name] = str(label)

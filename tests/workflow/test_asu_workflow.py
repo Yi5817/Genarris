@@ -8,13 +8,16 @@ Run with:  pytest -m integration
 from __future__ import annotations
 
 import shutil
-import subprocess
 from collections import Counter
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from ase.io.jsonio import read_json
+
+if TYPE_CHECKING:
+    import subprocess
+    from collections.abc import Callable
 
 pytestmark = [
     pytest.mark.integration,

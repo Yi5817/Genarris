@@ -5,12 +5,15 @@ User config parsing: inline comments, booleans and option-name case.
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 
 from gnrs.parser import UserSettingsParser
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 UMA = {"K_grid": [1, 2, 3], "mode": "no"}
 SETTINGS = {

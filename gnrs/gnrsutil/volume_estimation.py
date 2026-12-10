@@ -14,15 +14,18 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 from importlib.resources import files
+from typing import TYPE_CHECKING
 
 import numpy as np
 import yaml
-from ase import Atoms
 from ase.data import atomic_numbers
 from ase.io import read
 from scipy.spatial.distance import cdist
 
 from gnrs.gnrsutil.molecule_bonding import BondNeighborhood, vdw_radii
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 _PYMOVE_MODEL = yaml.safe_load(
     files("gnrs.gnrsutil").joinpath("pymove_model.yaml").read_text()
@@ -98,7 +101,7 @@ class MoleculeVolumeEstimator:
         fragments, counts = bn.calc(molecule_struct)
 
         # Accumulate contributions
-        for frag, count in zip(fragments, counts):
+        for frag, count in zip(fragments, counts, strict=True):
             if frag in fragment_coef:
                 volume += count * fragment_coef[frag]
 

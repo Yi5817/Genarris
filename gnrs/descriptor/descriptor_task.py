@@ -15,9 +15,9 @@ import importlib
 import logging
 import os
 import zlib
+from typing import TYPE_CHECKING
 
 import numpy as np
-from mpi4py import MPI
 from sklearn.decomposition import PCA
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -25,6 +25,9 @@ from sklearn.preprocessing import StandardScaler
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
+
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 

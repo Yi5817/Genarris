@@ -15,13 +15,14 @@ __group__ = "https://www.noamarom.com/"
 
 import logging
 import math
-from typing import Any
-
-from ase import Atoms
-from mpi4py import MPI
+from typing import TYPE_CHECKING, Any
 
 from gnrs.core.batch import BatchRunner
 from gnrs.core.gpu import GPUDeviceManager
+
+if TYPE_CHECKING:
+    from ase import Atoms
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ class EnergyCalculatorABC(BatchRunner):
         self.comm = comm
         self.rank = comm.Get_rank()
         self.size = comm.Get_size()
-        self.is_master = True if self.rank == 0 else False
+        self.is_master = self.rank == 0
         self.tsk_set = task_settings
         self.energy_name = energy_name
         self.calc = None

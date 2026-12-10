@@ -35,7 +35,7 @@ def init_parallel(comm_in: MPI.Comm) -> None:
     Args:
         comm_in: MPI communicator object
     """
-    global comm, rank, size, is_master
+    global comm, rank, size, is_master  # noqa: PLW0603
 
     comm = pkl5.Intracomm(comm_in)
     rank = comm.Get_rank()

@@ -15,12 +15,14 @@ __group__ = "https://www.noamarom.com/"
 
 import abc
 from collections import defaultdict
-from collections.abc import Callable
 from itertools import chain
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ase.atoms import Atoms
-from mpi4py import MPI
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from ase.atoms import Atoms
+    from mpi4py import MPI
 
 
 class SelectionABC(abc.ABC):

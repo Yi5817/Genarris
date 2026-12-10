@@ -15,12 +15,17 @@ __author__ = ["Yi Yang"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import torch
-from ase import Atoms
 
 from gnrs.optimize.symm_rigid_press.energy import CENTRE_TOL, MAX_CELL_SUM, WALL_BAND
-from gnrs.optimize.symm_rigid_press.optimizer import RigidPressSymm
+
+if TYPE_CHECKING:
+    from ase import Atoms
+
+    from gnrs.optimize.symm_rigid_press.optimizer import RigidPressSymm
 
 # Lattice parameters of a padded state (the triclinic count)
 N_LAT = 6
@@ -143,7 +148,7 @@ class RigidPressBatch:
         self.weight = torch.tensor(
             [o.contacts.weight for o in opts], dtype=torch.float64
         )
-        for i, (opt, c) in enumerate(zip(opts, coords)):
+        for i, (opt, c) in enumerate(zip(opts, coords, strict=True)):
             self.basis[i, : len(c.basis)] = torch.from_numpy(c.basis)
             self.asu_rot[i, : c.z] = torch.from_numpy(c.asu_rot)
             self.asu_trans[i, : c.z] = torch.from_numpy(c.asu_trans)
@@ -153,7 +158,7 @@ class RigidPressBatch:
                 opt.contacts.D_cell[:n_mols, :n_mols]
             )
             self.D[i] = D.repeat(Z, Z)  # indexed by cell molecule z * M + j
-            for j, (site, mol) in enumerate(zip(c.sites, c.asu_mol_atoms)):
+            for j, (site, mol) in enumerate(zip(c.sites, c.asu_mol_atoms, strict=True)):
                 n_j = mol.stop - mol.start
                 self.origin[i, j] = torch.from_numpy(site.origin)
                 # Centre parameters are in Angstrom: fold 1 / scale into the directions
@@ -187,14 +192,14 @@ class RigidPressBatch:
             for j in range(2 * n_mols)
         ]
         sizes = [len(coords.basis), *coords.dofs]
-        return [slice(s, s + size) for s, size in zip(starts, sizes)]
+        return [slice(s, s + size) for s, size in zip(starts, sizes, strict=True)]
 
     def to_states(self, xtals: list[Atoms]) -> torch.Tensor:
         """
         Padded states of the crystals.
         """
         states = torch.zeros(len(xtals), N_LAT + 6 * self.M, dtype=torch.float64)
-        for i, (opt, xtal) in enumerate(zip(self.opts, xtals)):
+        for i, (opt, xtal) in enumerate(zip(self.opts, xtals, strict=True)):
             state = torch.from_numpy(opt.coords.to_state(xtal))
             start = 0
             for slot in self.slots(i):
@@ -446,7 +451,9 @@ class RigidPressBatch:
             done[idx] = converged[idx] | ~accepted | (iterations[idx] >= maxiter)
 
         x = x.cpu().numpy()
-        for i, (xtal, was_optimized) in enumerate(zip(xtals, optimized.tolist())):
+        for i, (xtal, was_optimized) in enumerate(
+            zip(xtals, optimized.tolist(), strict=True)
+        ):
             if was_optimized:
                 xtal_opt = self.to_crystal(i, x[i])
                 xtal.set_cell(xtal_opt.cell)

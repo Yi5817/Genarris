@@ -19,12 +19,12 @@ outside the cell must equal a brute-force sum over a wide image range.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import spglib
 import torch
-from ase import Atoms
 from ase.io import read
 from pymatgen.analysis.structure_matcher import StructureMatcher
 from pymatgen.core import Structure
@@ -35,6 +35,9 @@ from gnrs.gnrsutil.molecule_bonding import get_vdw_distance_cutoff_matrix
 from gnrs.optimize.symm_rigid_press.batch import RigidPressBatch
 from gnrs.optimize.symm_rigid_press.energy import ContactEnergy, pair_energy
 from gnrs.optimize.symm_rigid_press.optimizer import RigidPressSymm
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 DATA = Path(__file__).parents[1] / "data" / "sp_w"
 MOL = DATA / "XULDUD_mol.xyz"
@@ -55,7 +58,7 @@ def operations(xtal: Atoms) -> list[tuple[np.ndarray, np.ndarray]]:
     ds = spglib.get_symmetry_dataset(
         (xtal.cell[:], xtal.get_scaled_positions(), xtal.numbers), symprec=1e-3
     )
-    return list(zip(ds.rotations, ds.translations))
+    return list(zip(ds.rotations, ds.translations, strict=True))
 
 
 def has_operation(ops: list, rot: np.ndarray, trans: np.ndarray) -> bool:
@@ -124,13 +127,13 @@ def test_batch_backend_matches_numpy_and_keeps_site_symmetry() -> None:
             [mol],
             get_vdw_distance_cutoff_matrix(str(MOL), z, 0.85, 1.2)[0],
         )
-        for xtal, (_, z, *_) in zip(xtals, CASES)
+        for xtal, (_, z, *_) in zip(xtals, CASES, strict=True)
     ]
     batch = RigidPressBatch(opts)
     states = batch.to_states(xtals)
     idx = torch.arange(len(opts), device="cuda")
     energies, grads, gaps = batch.evaluate(states, idx)
-    for i, (opt, xtal) in enumerate(zip(opts, xtals)):
+    for i, (opt, xtal) in enumerate(zip(opts, xtals, strict=True)):
         energy, grad, gap = opt.evaluate(opt.coords.to_state(xtal))
         assert energies[i].item() == pytest.approx(energy, rel=1e-6)
         assert gaps[i].item() == pytest.approx(gap, abs=1e-8)
@@ -143,7 +146,7 @@ def test_batch_backend_matches_numpy_and_keeps_site_symmetry() -> None:
     volumes_in = [xtal.get_volume() for xtal in xtals]
     converged = batch.run(xtals, tol=0.01, maxiter=5000, batch_size=4)
     assert all(converged)
-    for xtal, ops, volume in zip(xtals, ops_in, volumes_in):
+    for xtal, ops, volume in zip(xtals, ops_in, volumes_in, strict=True):
         assert xtal.get_volume() < volume
         ops_out = operations(xtal)
         assert all(has_operation(ops_out, r, t) for r, t in ops)

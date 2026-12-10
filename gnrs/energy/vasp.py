@@ -13,9 +13,9 @@ __group__ = "https://www.noamarom.com/"
 
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
-from ase import Atoms
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.calculators.vasp import Vasp
 from ase.io import read
@@ -23,6 +23,9 @@ from ase.io import read
 from gnrs.core.energy import EnergyCalculatorABC
 from gnrs.energy.presets import load_settings
 from gnrs.gnrsutil.mpi_cmd import build_dft_command
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 
 class VASPEnergy(EnergyCalculatorABC):

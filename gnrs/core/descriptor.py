@@ -14,9 +14,11 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import abc
+from typing import TYPE_CHECKING
 
-from ase import Atoms
-from mpi4py import MPI
+if TYPE_CHECKING:
+    from ase import Atoms
+    from mpi4py import MPI
 
 
 class DescriptorABC(abc.ABC):

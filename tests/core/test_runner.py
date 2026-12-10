@@ -10,8 +10,8 @@ import argparse
 import json
 import logging
 import shutil
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from ase import Atoms
@@ -22,6 +22,9 @@ from gnrs.core.registry import WorkflowError
 from gnrs.core.restart import RestartError
 from gnrs.core.task import TaskABC
 from gnrs.workflow import Genarris
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MOLECULE = Path(__file__).parents[1] / "data" / "BEDQAG_mol1.xyz"
 TASKS = ["generation", "dedup@a", "dedup@b"]
@@ -202,7 +205,7 @@ def test_from_needs_only_the_result_of_the_task_before_it(
 
 
 def test_set_is_stored_and_reapplied_on_restart(run: Callable[..., None]) -> None:
-    with pytest.raises(WorkflowError, match="--set master.z: expected"):
+    with pytest.raises(WorkflowError, match=r"--set master.z: expected"):
         run(set=["master.z"])
     run(until="generation", set=["master.z=4", "dedup@a.stol=0.7"])
     saved = record()
@@ -212,7 +215,9 @@ def test_set_is_stored_and_reapplied_on_restart(run: Callable[..., None]) -> Non
     run(restart=True)  # z = 4 still applies, so master.z is not a refused change
     assert completed() == TASKS
     assert SETTINGS["dedup@a"]["stol"] == 0.7
-    with pytest.raises(RestartError, match="generation.num_structures_per_spg: 1 -> 2"):
+    with pytest.raises(
+        RestartError, match=r"generation.num_structures_per_spg: 1 -> 2"
+    ):
         run(restart=True, set=["generation.num_structures_per_spg=2"])
 
 

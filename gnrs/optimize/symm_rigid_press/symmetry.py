@@ -11,13 +11,15 @@ __author__ = ["Yi Yang", "Rithwik Tom", "Jonathan Moussa"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
-from ase import Atoms
 from scipy.linalg import null_space
 from scipy.spatial.distance import cdist
 from spglib import get_symmetry_dataset
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 
 def is_duplicate(cog1: np.ndarray, cog2: np.ndarray, tol: float = 0.001) -> bool:
@@ -70,7 +72,7 @@ def find_symm(
     cog_frac = np.mean(asu_frac, axis=0)
     uniq_cog = []
 
-    for i, (r, t) in enumerate(zip(rot, trans)):
+    for r, t in zip(rot, trans, strict=True):
         # Find the shift of cog of mol to bring it back to central cell
         new_cog = (r @ cog_frac.T).T + t
         new_cog = np.divmod(new_cog, 1)[1]

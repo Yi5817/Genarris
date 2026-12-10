@@ -12,13 +12,16 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import logging
+from typing import TYPE_CHECKING
 
-from ase.atoms import Atoms
 from ase.constraints import FixSymmetry
 from ase.filters import FrechetCellFilter
 from ase.optimize import BFGS
 
 from gnrs.core.optimizer import GeometryOptimizerABC
+
+if TYPE_CHECKING:
+    from ase.atoms import Atoms
 
 logger = logging.getLogger(__name__)
 

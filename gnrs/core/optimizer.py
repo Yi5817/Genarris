@@ -16,14 +16,18 @@ __group__ = "https://www.noamarom.com/"
 import abc
 import logging
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
-from ase.atoms import Atoms
-from mpi4py import MPI
 
 from gnrs.core.batch import BatchRunner
-from gnrs.core.gpu import GPUDeviceManager
 from gnrs.gnrsutil.core import check_no_changes_in_covalent_matrix
+
+if TYPE_CHECKING:
+    from ase.atoms import Atoms
+    from mpi4py import MPI
+
+    from gnrs.core.gpu import GPUDeviceManager
 
 logger = logging.getLogger(__name__)
 

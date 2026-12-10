@@ -15,14 +15,16 @@ import logging
 import os
 from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from ase.atoms import Atoms
 
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.parallel.io import decode_struct, encode_struct
+
+if TYPE_CHECKING:
+    from ase.atoms import Atoms
 
 logger = logging.getLogger(__name__)
 

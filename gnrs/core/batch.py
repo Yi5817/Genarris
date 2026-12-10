@@ -10,14 +10,17 @@ from __future__ import annotations
 
 import logging
 from collections import deque
-from collections.abc import Callable, Collection
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ase import Atoms
 from mpi4py import MPI
 
 import gnrs.output as gout
 from gnrs.core.gpu import TAG_SHUTDOWN, TAG_WORK_DATA, TAG_WORK_RESULT
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection
+
+    from ase import Atoms
 
 logger = logging.getLogger(__name__)
 

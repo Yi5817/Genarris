@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import pytest
 from mpi4py import MPI
 
 from gnrs.core.logging import GenarrisLogger
+
+if TYPE_CHECKING:
+    import pytest
 
 comm = MPI.COMM_WORLD
 rank, size = comm.Get_rank(), comm.Get_size()

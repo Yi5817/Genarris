@@ -16,8 +16,7 @@ import json
 import logging
 import os
 from functools import partial
-
-from mpi4py import MPI
+from typing import TYPE_CHECKING
 
 import gnrs.output as gout
 from gnrs.core.registry import merge_settings, resolve_tasks
@@ -27,6 +26,9 @@ from gnrs.gnrsutil.molecule_bonding import get_vdw_distance_cutoff_matrix
 from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.io import read_parallel
 from gnrs.parallel.structs import DistributedStructs
+
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +166,7 @@ class GeometryOptimizationTask(TaskABC):
             )
             sr = task_set.pop("sr")
             cutoff_mult = task_set.pop("natural_cutoff_mult")
-            cutoff_matrix, hbond = get_vdw_distance_cutoff_matrix(
+            cutoff_matrix, _ = get_vdw_distance_cutoff_matrix(
                 self.gnrs_info["molecule_path"], task_set["z"], sr, cutoff_mult
             )
             task_set["cutoff_matrix"] = cutoff_matrix

@@ -15,13 +15,14 @@ import time
 from typing import TYPE_CHECKING
 
 import numpy as np
-from ase import Atoms
 from ase.io import read
 
 import gnrs.output as gout
 from gnrs.parallel.structs import DistributedStructs
 
 if TYPE_CHECKING:
+    from ase import Atoms
+
     from gnrs.core.task import TaskABC
 
 

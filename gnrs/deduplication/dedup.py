@@ -20,13 +20,16 @@ __group__ = "https://www.noamarom.com/"
 import logging
 from collections import defaultdict
 from itertools import chain
-
-from ase.atoms import Atoms
+from typing import TYPE_CHECKING
 
 import gnrs.output as gout
 import gnrs.parallel as gp
-from gnrs.deduplication.matchers import Matcher
 from gnrs.parallel.structs import DistributedStructs
+
+if TYPE_CHECKING:
+    from ase.atoms import Atoms
+
+    from gnrs.deduplication.matchers import Matcher
 
 logger = logging.getLogger(__name__)
 

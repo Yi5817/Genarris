@@ -15,15 +15,17 @@ import errno
 import hashlib
 import logging
 import os
-from collections.abc import Callable, Iterator
 from contextlib import suppress
 from itertools import islice
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from ase import Atoms
 from ase.io.jsonio import decode, encode
 
 import gnrs.parallel as gp
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 logger = logging.getLogger(__name__)
 

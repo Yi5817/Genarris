@@ -14,14 +14,16 @@ LICENSE file in the root directory of this source tree.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from ase.atoms import Atoms
 from pymatgen.analysis.structure_matcher import StructureMatcher
-from pymatgen.core import Structure
 from pymatgen.io.ase import AseAtomsAdaptor
 from rdkit import Chem
 from rdkit.Chem import rdDetermineBonds, rdMolAlign
+
+if TYPE_CHECKING:
+    from ase.atoms import Atoms
+    from pymatgen.core import Structure
 
 
 class Matcher(Protocol):
