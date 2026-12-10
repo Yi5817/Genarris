@@ -69,7 +69,8 @@ class SYMM_RIGID_PRESSOptimizer(GeometryOptimizerABC):
         # float64 here: RigidPressSymm then shares it and makes no copy per crystal
         self.cutoff_matrix = np.asarray(self.tsk_set["cutoff_matrix"], dtype=float)
         self.batch_size = self.tsk_set["batch_size"]
-        if self.batch_size and not torch.cuda.is_available():
+        # Only rank 0 runs the batches; the other ranks need no GPU
+        if self.batch_size and self.rank == 0 and not torch.cuda.is_available():
             raise ValueError("symm_rigid_press: batch_size > 0 needs a GPU on rank 0")
 
     def initialize(self) -> None:

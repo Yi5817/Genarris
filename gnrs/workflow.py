@@ -90,8 +90,16 @@ class Genarris:
         if gpu:
             import torch
 
-            if not self.comm.allreduce(torch.cuda.is_available(), MPI.LOR):
+            visible = self.comm.allgather(torch.cuda.is_available())
+            if not any(visible):
                 raise WorkflowError(f"{gpu[0]} needs a GPU; none visible.")
+            # The GPU rigid press runs its batches on rank 0 only
+            press = [task for task in gpu if task.startswith("symm_rigid_press")]
+            if press and not visible[0]:
+                raise WorkflowError(
+                    f"{press[0]} with batch_size > 0 needs a GPU on rank 0; "
+                    "rank 0 sees none."
+                )
 
         gp.base_seed = self.gnrs_info["seed"]
         gout.emit(f"Random seed: {gp.base_seed}")
