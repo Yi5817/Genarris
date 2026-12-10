@@ -317,9 +317,9 @@ class Restart:
 
     def _check_paths(self, saved_info: dict) -> dict:
         """
-        Rebase the saved paths if the run directory moved (a copied run) and
-        fail early if the structure file needed to resume is gone. Master
-        rank only, so every rank gets the same result from ``_collective``.
+        Rebase the saved paths if the run directory moved (a copied run).
+        Master rank only, so every rank gets the same result from
+        ``_collective``.
 
         Args:
             saved_info: The ``gnrs_info`` stored in the restart file.
@@ -327,9 +327,6 @@ class Restart:
         Returns:
             The saved info with every path inside the old run directory
             pointing into the current one.
-
-        Raises:
-            RestartError: If the last result file is missing.
         """
         old, new = saved_info.get("work_dir"), self.gnrs_info["work_dir"]
         if old != new:
@@ -338,13 +335,23 @@ class Restart:
             )
             saved_info = json.loads(text.replace(f'"{old}"', f'"{new}"'))
             logger.info(f"Run directory moved from {old} to {new}; paths rebased")
+        return saved_info
+
+    @staticmethod
+    def _check_last_struct(saved_info: dict) -> None:
+        """
+        Fail early if the structure file the run reads first is gone. Master
+        rank only.
+
+        Raises:
+            RestartError: If the file is missing.
+        """
         last_struct = saved_info.get("last_struct_path")
         if last_struct and not os.path.isfile(last_struct):
             raise RestartError(
                 f"The structure file needed to resume ({last_struct}) no "
                 "longer exists. Start over with --overwrite."
             )
-        return saved_info
 
     def _apply_restart(
         self, payload: dict, from_task: str | None = None
@@ -383,6 +390,8 @@ class Restart:
             saved_info.pop(key, None)
         if from_task is not None:
             self._rewind(saved_info, saved_specs, current_specs, from_task)
+        # After the rewind, so --from checks the file that run reads
+        self._collective(lambda: self._check_last_struct(saved_info))
         self.gnrs_info.update(saved_info)
 
         completed = self._check_task_list(saved_specs, current_specs)

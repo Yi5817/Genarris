@@ -186,6 +186,21 @@ def test_from_reruns_the_tail_with_the_edited_section(
     assert not ckpt.exists()
 
 
+def test_from_needs_only_the_result_of_the_task_before_it(
+    run: Callable[..., None],
+) -> None:
+    run()
+    if MPI.COMM_WORLD.Get_rank() == 0:
+        Path(record()["gnrs_info"]["dedup@b"]["results"]).unlink()
+    MPI.COMM_WORLD.barrier()
+    CALLS.clear()
+
+    run(restart=True, from_task="dedup@b")
+
+    assert CALLS == ["dedup@b"]
+    assert completed() == TASKS
+
+
 def test_set_is_stored_and_reapplied_on_restart(run: Callable[..., None]) -> None:
     with pytest.raises(WorkflowError, match="--set master.z: expected"):
         run(set=["master.z"])
