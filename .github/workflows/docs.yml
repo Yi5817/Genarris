@@ -7,6 +7,12 @@ on:
       - "docs/**"
       - "gnrs/**"
       - ".github/workflows/docs.yml"
+  # A pull request builds the docs but does not deploy them
+  pull_request:
+    paths:
+      - "docs/**"
+      - "gnrs/**"
+      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
@@ -15,7 +21,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
+  # Per ref: a pull request build must not cancel a deployment of master
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,7 +45,13 @@ jobs:
 
       - name: Build
         run: |
-          sphinx-build -b html docs docs/_build/html -W --keep-going
+          sphinx-build -b html docs docs/_build/html -W --keep-going -w sphinx-warnings.log
+
+      - name: Report warnings
+        if: failure()
+        run: |
+          grep -E "WARNING|ERROR|Error" sphinx-warnings.log | head -n 10 |
+            while read -r line; do echo "::error::$line"; done
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
@@ -46,6 +59,7 @@ jobs:
           path: docs/_build/html
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
