@@ -18,7 +18,9 @@ group_by_spg = True
 
 `method` : `str` | default = `None`.
 : Similarity check: `pymatgen` for crystals, `rmsd` for ASUs. `None` takes
-  the one for the pool.
+  the one for the pool. `ccdc` compares crystals with CCDC `PackingSimilarity`
+  (needs the CSD Python API and a CSD licence): a shell of 30 molecules,
+  duplicates below an RMSD of `rmsd_tol`. It is much slower than `pymatgen`.
 
 `rmsd_tol` : `float` | default = `0.5`.
 : For `rmsd`: two ASUs are duplicates below this RMSD in $\mathrm{\AA}$.

@@ -316,7 +316,7 @@ _CONSUMES = {
 _GPU_METHODS = {"uma", "maceoff", "aimnet"}
 
 # [dedup] method -> pool kind it compares (classes: gnrs.deduplication.matchers)
-_DEDUP_METHODS = {"pymatgen": "crystal", "rmsd": "asu"}
+_DEDUP_METHODS = {"pymatgen": "crystal", "rmsd": "asu", "ccdc": "crystal"}
 
 
 def check_workflow(

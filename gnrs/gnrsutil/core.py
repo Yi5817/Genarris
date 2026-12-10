@@ -95,13 +95,22 @@ def check_if_exp_found(config: dict, task: TaskABC) -> None:
     """
     if "experimental_structure" not in config or not task.pool_is_periodic():
         return
-    exp = read(config["experimental_structure"]["path"], parallel=False)
+    exp_set = config["experimental_structure"]
+    method = exp_set.get("method", "pymatgen")
+    if method == "ccdc":
+        from ccdc.io import CrystalReader
+
+        exp = CrystalReader(exp_set["path"])[0]
+    else:
+        exp = read(exp_set["path"], parallel=False)
     gout.emit("Searching for Experimental structure within the pool...")
     start = time.time()
     match_list = DistributedStructs(task.structs).find_matches(
-        exp, settings=config["experimental_structure"].get("settings", None)
+        exp, settings=exp_set.get("settings", None), method=method
     )
     found = "Found" if match_list else "Did not find"
     gout.emit(
         f"{found} the experimental structure in the pool ({time.time() - start:.1f} s)."
     )
+    if match_list:
+        gout.emit(f"Matching structure IDs: {', '.join(sorted(match_list))}")

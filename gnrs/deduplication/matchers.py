@@ -106,7 +106,53 @@ class RMSDMatcher:
             return False
 
 
+class CCDCMatcher:
+    """
+    Crystals: CCDC ``PackingSimilarity`` (COMPACK) of the CSD Python API,
+    which needs a CSD licence. Two crystals match when every molecule of the
+    packing shell overlays and the RMSD is below the tolerance.
+    """
+
+    def __init__(self, settings: dict) -> None:
+        """
+        Build the matcher.
+
+        Args:
+            settings: Reads ``packing_shell_size`` (default 30),
+                ``distance_tolerance`` (0.35), ``angle_tolerance`` (35) and
+                ``rmsd_tol`` in Angstrom (1.0).
+        """
+        from ccdc.crystal import Crystal, PackingSimilarity
+
+        self._from_string = Crystal.from_string
+        self._shell = settings.get("packing_shell_size", 30)
+        self._tol = settings.get("rmsd_tol", 1.0)
+        ie = PackingSimilarity()
+        ie.settings.packing_shell_size = self._shell
+        ie.settings.distance_tolerance = settings.get("distance_tolerance", 0.35)
+        ie.settings.angle_tolerance = settings.get("angle_tolerance", 35)
+        ie.settings.ignore_hydrogen_positions = True
+        self._similarity = ie
+
+    def prepare(self, atoms: Atoms) -> Any:
+        """
+        Convert a crystal to a CCDC ``Crystal`` through a CIF string.
+        """
+        cif = AseAtomsAdaptor.get_structure(atoms).to(fmt="cif")
+        return self._from_string(cif, "cif")
+
+    def match(self, a: Any, b: Any) -> bool:
+        """
+        Whether two CCDC crystals have the same packing.
+        """
+        h = self._similarity.compare(a, b)
+        return (
+            h is not None and h.nmatched_molecules == self._shell and h.rmsd < self._tol
+        )
+
+
 MATCHERS: dict[str, type[Matcher]] = {
     "pymatgen": PymatgenMatcher,
     "rmsd": RMSDMatcher,
+    "ccdc": CCDCMatcher,
 }

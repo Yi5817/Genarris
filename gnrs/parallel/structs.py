@@ -15,6 +15,7 @@ import logging
 import os
 from itertools import chain
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from ase.atoms import Atoms
@@ -69,31 +70,45 @@ class DistributedStructs:
         total_num = gp.comm.bcast(total_num, root=0)
         return total_num
 
-    def find_matches(self, target: Atoms, settings: dict | None = None) -> list:
+    def find_matches(
+        self, target: Any, settings: dict | None = None, method: str = "pymatgen"
+    ) -> list:
         """
-        Runs pymatgen duplicate checks on a distributed struct dictionary.
+        Compares every structure of a distributed struct dictionary with a
+        target structure. Collective.
 
         Args:
-            target: Target structure to be matched
-            settings: Settings for pymatgen StructureMatcher
+            target: Target structure to be matched: Atoms for ``pymatgen``,
+                a CCDC ``Crystal`` for ``ccdc``
+            settings: Settings for pymatgen StructureMatcher, or for CCDC
+                PackingSimilarity
+            method: ``pymatgen`` or ``ccdc``
 
         Returns:
             List of matching structure IDs
         """
-        from pymatgen.analysis.structure_matcher import StructureMatcher
-        from pymatgen.io.ase import AseAtomsAdaptor
-
-        pmg_target = AseAtomsAdaptor.get_structure(target)
-
-        if settings is None:
-            settings = {"stol": 0.5, "ltol": 0.5, "angle_tol": 10}
-        matcher = StructureMatcher(**settings)
-
         match_list = []
-        for name, xtal in self.structs.items():
-            pmg_xtal = AseAtomsAdaptor.get_structure(xtal)
-            if matcher.fit(pmg_target, pmg_xtal):
-                match_list.append(name)
+        if method == "ccdc":
+            from gnrs.deduplication.matchers import CCDCMatcher
+
+            ccdc_matcher = CCDCMatcher(settings or {})
+            for name, xtal in self.structs.items():
+                if ccdc_matcher.match(target, ccdc_matcher.prepare(xtal)):
+                    match_list.append(name)
+        else:
+            from pymatgen.analysis.structure_matcher import StructureMatcher
+            from pymatgen.io.ase import AseAtomsAdaptor
+
+            pmg_target = AseAtomsAdaptor.get_structure(target)
+
+            if settings is None:
+                settings = {"stol": 0.5, "ltol": 0.5, "angle_tol": 10}
+            matcher = StructureMatcher(**settings)
+
+            for name, xtal in self.structs.items():
+                pmg_xtal = AseAtomsAdaptor.get_structure(xtal)
+                if matcher.fit(pmg_target, pmg_xtal):
+                    match_list.append(name)
 
         # Combine match list and flatten
         match_list = gp.comm.allgather(match_list)
