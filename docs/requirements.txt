@@ -4,3 +4,5 @@ myst-parser
 sphinx-copybutton
 sphinx-togglebutton
 sphinx-design
+numpy
+ase

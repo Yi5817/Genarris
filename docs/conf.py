@@ -37,6 +37,7 @@ extensions = [
 
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
+suppress_warnings = ["design.card_legacy"]
 
 # -- MyST-Parser (Markdown support) -------------------------------------------
 myst_enable_extensions = [
@@ -65,24 +66,23 @@ autoclass_content = "both"
 # Mock imports for heavy dependencies that aren't needed at doc-build time
 autodoc_mock_imports = [
     "torch",
-    "numpy",
     "numba",
     "mpi4py",
-    "ase",
     "spglib",
     "pymatgen",
-    "matplotlib",
     "pyyaml",
     "tqdm",
     "h5py",
     "dscribe",
     "sklearn",
-    "scipy",
     "mace",
     "fairchem",
     "aimnet",
     "yaml",
     "networkx",
+    "rdkit",
+    "psutil",
+    "submitit",
     "gnrs.cgenarris",
     "gnrs.cgenarris.python",
     "gnrs.cgenarris.python.pygenarris_mpi",

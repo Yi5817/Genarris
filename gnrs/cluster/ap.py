@@ -102,6 +102,7 @@ class APCluster(ClusterABC):
         Prepare the fit on the sample. Collective.
 
         This method:
+
         1. Gathers the feature vectors of the sample to rank 0
         2. Writes the similarity matrix to a file that the AP workers map,
            or reuses the file of an earlier run on the same features
