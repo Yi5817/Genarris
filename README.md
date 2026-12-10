@@ -170,6 +170,20 @@ See the [ASU generation reference](https://yi5817.github.io/Genarris/config/asu_
 
 If you use Genarris, please cite:
 
+> Chen, X., Yang, Y., Huang, J., Wu, X., & Marom, N.
+> Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0.
+> *ChemRxiv* (2026). https://doi.org/10.26434/chemrxiv.15005842/v1
+
+```bibtex
+@article{genarrisv4,
+  title   = {Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0},
+  author  = {Chen, Xuyan and Yang, Yi and Huang, Jiayi and Wu, Xinyu and Marom, Noa},
+  journal = {ChemRxiv},
+  year    = {2026},
+  doi     = {10.26434/chemrxiv.15005842/v1}
+}
+```
+
 > Yang, Y., Tom, R., Wui, J. A., Moussa, J. E., & Marom, N.
 > Genarris 3.0: Generating Close-Packed Molecular Crystal Structures with Rigid Press.
 > *J. Chem. Theory Comput.*, **21**, 11318–11332 (2025).

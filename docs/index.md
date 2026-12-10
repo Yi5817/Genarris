@@ -137,6 +137,10 @@ Configurable CSP workflows with extensible base classes.
 :::{admonition} Please cite
 :class: tip
 
+Chen, X., Yang, Y., Huang, J., Wu, X., & Marom, N.
+Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0.
+*ChemRxiv* (2026). <https://doi.org/10.26434/chemrxiv.15005842/v1>
+
 Yang, Y., Tom, R., Wui, J. A., Moussa, J. E., & Marom, N.
 Genarris 3.0: Generating Close-Packed Molecular Crystal Structures with Rigid Press.
 *Journal of Chemical Theory and Computation*, **21**, 11318–11332 (2025).

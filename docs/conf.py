@@ -18,7 +18,7 @@ author = "Yi Yang, Rithwik Tom"
 try:
     release = _get_version("gnrs")
 except PackageNotFoundError:
-    release = "3.1.1"
+    release = "4.0.0"
 version = ".".join(release.split(".")[:2])
 
 # -- General configuration -----------------------------------------------------

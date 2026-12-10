@@ -22,7 +22,13 @@ import numpy as np
 
 import gnrs.parallel as gp
 from gnrs import __version__
-from gnrs.output.templates import ascii_art, citation_v2, citation_v3, pymove
+from gnrs.output.templates import (
+    ascii_art,
+    citation_v2,
+    citation_v3,
+    citation_v4,
+    pymove,
+)
 
 width = 100
 logger = logging.getLogger(__name__)
@@ -43,7 +49,10 @@ def welcome_message() -> None:
 
     double_separator()
     print(ascii_art)
-    emit("If using Genarris 3.0+, please cite the following references:")
+    emit("If using Genarris 4.0+, please cite the following references:")
+    print("\nGenarris 4.0:")
+    print("-" * 50)
+    print(citation_v4.strip())
     print("\nGenarris 3.0:")
     print("-" * 50)
     print(citation_v3.strip())
