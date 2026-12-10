@@ -37,6 +37,7 @@ class VASPEnergy(EnergyCalculatorABC):
     def __init__(self, *args) -> None:
         super().__init__(*args)
         command = build_dft_command(self.tsk_set, self.rank)
+        self.local_command = f"{command} > vasp.out"
         # The command of a submitted job
         job_set = {**self.tsk_set, "use_slurm": False}
         self.job_command = f"{build_dft_command(job_set, self.rank)} > vasp.out"
@@ -106,6 +107,6 @@ class VASPEnergy(EnergyCalculatorABC):
             super().compute(xtal)
             return
         self.write_inputs(xtal, self.name)
-        subprocess.run(self.job_command, shell=True, cwd=self.name, check=True)
+        subprocess.run(self.local_command, shell=True, cwd=self.name, check=True)
         final = self.read_output(self.name)
         xtal.info[self.energy_name] = final.get_potential_energy()
