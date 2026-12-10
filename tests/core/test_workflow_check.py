@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from gnrs.core.registry import WorkflowError, check_workflow
+from gnrs.core.registry import WorkflowError, check_workflow, merge_settings
 
 DATA = Path(__file__).parents[1] / "data"
 MOL1 = str(DATA / "BEDQAG_mol1.xyz")
@@ -94,6 +94,41 @@ def test_wrong_type_is_an_error() -> None:
         ["crystal_generation"], sections={"crystal_generation": {"ucv_mean": 500}}
     )
     check_workflow(cfg)  # str or float
+    cfg = config(
+        ["crystal_generation", "dedup"],
+        sections={
+            "crystal_generation": {"lattice_angle_std": 7.5},
+            "dedup": {"angle_tol": 7.5},
+        },
+    )
+    check_workflow(cfg)  # float for a real-valued key with a whole default
+
+
+def test_section_named_after_a_two_part_task_overrides_its_method_sections() -> None:
+    cfg = config(
+        ["crystal_generation", "bfgs_maceoff"],
+        sections={
+            "bfgs": {"steps": 10, "fmax": 0.05, "fix_sym": True, "cell_opt": True},
+            "bfgs_maceoff": {"steps": 999, "maceoff": {"model_size": "small"}},
+        },
+    )
+    specs, _, _ = check_workflow(cfg)
+    assert merge_settings(cfg, specs[1], "bfgs")["steps"] == 999
+    assert merge_settings(cfg, specs[1], "maceoff")["model_size"] == "small"
+
+
+def test_crystal_generation_stoichiometry_needs_one_entry_per_molecule() -> None:
+    tasks = ["asu_generation", "crystal_generation"]
+    assert error(config(tasks, molecules=(MOL1, MOL2))) == (
+        "[crystal_generation] stoichiometry needs one entry per molecule in "
+        "[master] molecule_path, e.g. [1, 1]."
+    )
+    cfg = config(
+        tasks,
+        molecules=(MOL1, MOL2),
+        sections={"crystal_generation": {"stoichiometry": [1, 1]}},
+    )
+    check_workflow(cfg)
 
 
 def test_required_key_missing_is_an_error() -> None:
