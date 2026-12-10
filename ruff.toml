@@ -1,4 +1,4 @@
-target-version = "py310"
+target-version = "py311"
 line-length = 88
 extend-exclude = [
   "gnrs/cgenarris", # git submodule: C/SWIG sources and generated wrappers
