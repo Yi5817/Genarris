@@ -2,22 +2,6 @@
 
 If you use Genarris in your research, please cite the relevant papers below.
 
-## Genarris 4.0
-
-> Chen, X., Yang, Y., Huang, J., Wu, X., & Marom, N.
-> Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0.
-> *ChemRxiv* (2026). <https://doi.org/10.26434/chemrxiv.15005842/v1>
-
-```bibtex
-@article{genarrisv4,
-  title   = {Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0},
-  author  = {Chen, Xuyan and Yang, Yi and Huang, Jiayi and Wu, Xinyu and Marom, Noa},
-  journal = {ChemRxiv},
-  year    = {2026},
-  doi     = {10.26434/chemrxiv.15005842/v1}
-}
-```
-
 ## Genarris 3.0
 
 > Yang, Y., Tom, R., Wui, J. A., Moussa, J. E., & Marom, N.
@@ -34,6 +18,22 @@ If you use Genarris in your research, please cite the relevant papers below.
   pages   = {11318--11332},
   year    = {2025},
   publisher = {ACS Publications}
+}
+```
+
+## Genarris 4.0
+
+> Chen, X., Yang, Y., Huang, J., Wu, X., & Marom, N.
+> Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0.
+> *ChemRxiv* (2026). <https://doi.org/10.26434/chemrxiv.15005842/v1>
+
+```bibtex
+@article{genarrisv4,
+  title   = {Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0},
+  author  = {Chen, Xuyan and Yang, Yi and Huang, Jiayi and Wu, Xinyu and Marom, Noa},
+  journal = {ChemRxiv},
+  year    = {2026},
+  doi     = {10.26434/chemrxiv.15005842/v1}
 }
 ```
 
