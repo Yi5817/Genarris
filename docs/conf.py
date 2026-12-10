@@ -7,6 +7,8 @@ import sys
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _get_version
 
+import scipy.stats  # noqa: F401
+
 # -- Path setup ----------------------------------------------------------------
 sys.path.insert(0, os.path.abspath(".."))
 
