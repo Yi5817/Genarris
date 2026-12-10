@@ -122,6 +122,11 @@ Every ASU gets `num_structures_per_spg` crystals per space group. Keep
 `num_asus` small.
 ```
 
+For the full workflow of the Genarris 4.0 paper, which selects a few ASUs
+before crystal generation, start from a template: `gnrs --example cocrystal`
+(FHI-aims and UMA) or `gnrs --example cocrystal_mlip` (UMA only). See
+[Templates](index.md#templates).
+
 Set `stoichiometry` in both sections. The crystals of all ASUs are in
 `structures/crystal_generation/structures.json`. The run of each ASU is in
 `tmp/crystal_generation/<ASU name>/`. Each ASU gets its own seed, derived from

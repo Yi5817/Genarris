@@ -229,6 +229,7 @@ class GeometryOptimizationTask(TaskABC):
         self._load_checkpoints()
 
         # Run optimization
+        remove_unconverged = task_set.pop("remove_unconverged", False)
         gout.emit("Optimizing structures...")
         opt = self.opt_calc(
             self.comm,
@@ -246,6 +247,8 @@ class GeometryOptimizationTask(TaskABC):
             done=self.dsdict.done,
         )
         self._remove_broken_structures()
+        if remove_unconverged:
+            self._remove_unconverged_structures()
         gout.emit("Completed optimizations.")
 
     def _relax_submitted(self, code, skip_bond_check: bool) -> None:
@@ -292,6 +295,25 @@ class GeometryOptimizationTask(TaskABC):
             gout.emit(
                 f"Removed {n_broken} structure(s) whose covalent bonds changed "
                 "during optimization."
+            )
+
+    def _remove_unconverged_structures(self) -> None:
+        """
+        Remove the structures whose optimization did not converge within the
+        step limit. Must be called by all ranks.
+        """
+        unconverged = [
+            name
+            for name, xtal in self.structs.items()
+            if xtal.info.get(self.opt_name) == "unconverged"
+        ]
+        for name in unconverged:
+            del self.structs[name]
+        n_unconverged = self.comm.allreduce(len(unconverged))
+        if n_unconverged:
+            gout.emit(
+                f"Removed {n_unconverged} structure(s) whose optimization did "
+                "not converge."
             )
 
     def analyze(self) -> None:

@@ -73,6 +73,7 @@ bfgs: &bfgs
   fix_sym: required
   cell_opt: required
   skip_bond_check: false
+  remove_unconverged: false
 
 lbfgs: *bfgs
 

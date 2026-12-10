@@ -4,10 +4,15 @@ The ``gnrs`` command line entry point is installed and parses its options.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
+
+EXAMPLES = Path(__file__).parents[2] / "gnrs" / "parser" / "examples"
 
 
 def test_console_script_is_installed(mpi_free_env: dict[str, str]) -> None:
@@ -51,10 +56,20 @@ def _gnrs(
     )
 
 
-def test_example_prints_a_config(mpi_free_env: dict[str, str]) -> None:
-    proc = _gnrs(mpi_free_env, "--example", "crystal")
+@pytest.mark.parametrize("name", sorted(path.stem for path in EXAMPLES.glob("*.conf")))
+def test_example_is_a_valid_config(
+    mpi_free_env: dict[str, str], tmp_path: Path, name: str
+) -> None:
+    proc = _gnrs(mpi_free_env, "--example", name)
     assert proc.returncode == 0, proc.stderr
-    assert "[workflow]" in proc.stdout
+    (tmp_path / "ui.conf").write_text(proc.stdout)
+    # The molecule files that the template names
+    molecule = Path(__file__).parents[1] / "data" / "BEDQAG_mol1.xyz"
+    for path in re.findall(r'"([^"]+\.xyz)"', proc.stdout):
+        shutil.copy(molecule, tmp_path / path)
+
+    check = _gnrs(mpi_free_env, "-c", "ui.conf", "--status", cwd=tmp_path)
+    assert check.returncode == 0, check.stdout + check.stderr
 
 
 def test_status_without_restart_file(

@@ -42,6 +42,10 @@ fix_sym         = True
 : Skip the covalent-bond check after the optimization. Structures whose
   bonding changed are dropped otherwise.
 
+`remove_unconverged` : `bool` | default = `False`.
+: Remove the structures whose optimization did not reach `fmax` within
+  `steps`. With `False` they stay in the pool, marked `unconverged`.
+
 `struct_path` : `str` | default = `None`.
 : `structures.json` to read instead of the previous task's pool. Only the
   first task of the workflow with this optimizer reads it.
@@ -109,6 +113,10 @@ fix_sym         = True
 `skip_bond_check` : `bool` | default = `False`.
 : Skip the covalent-bond check after the optimization. Structures whose
   bonding changed are dropped otherwise.
+
+`remove_unconverged` : `bool` | default = `False`.
+: Remove the structures whose optimization did not reach `fmax` within
+  `steps`. With `False` they stay in the pool, marked `unconverged`.
 
 `struct_path` : `str` | default = `None`.
 : `structures.json` to read instead of the previous task's pool. Only the

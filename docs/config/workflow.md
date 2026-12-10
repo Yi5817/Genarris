@@ -53,5 +53,38 @@ tasks = ['crystal_generation', 'symm_rigid_press', 'dedup', 'maceoff', 'acsf', '
   - Selection from the whole pool, without clustering. See {doc}`selection`.
 ```
 
-Duplicate task names are auto-indexed (e.g. two `dedup` entries become
-`dedup_1` and `dedup_2`) so each step gets its own output directory.
+## Task labels
+
+A workflow can run one task type more than once. Give each run a label:
+`type@label`, e.g. `dedup@asu` and `dedup@merged`. A label has lower-case
+letters, digits and underscores, and each `type@label` appears once.
+
+```ini
+[workflow]
+tasks = ['asu_generation', 'dedup@asu', 'uma@asu', 'crystal_generation', 'dedup@per_asu']
+
+[dedup]
+rmsd_tol     = 0.5
+
+[dedup@per_asu]
+group_by_asu = True
+```
+
+The label is a name only. It changes three things:
+
+- **Settings.** The task reads `[type]` first, then `[type@label]`. Put the
+  values that all runs share in `[type]` and the values of one run in
+  `[type@label]`. For a task of two parts, e.g. `ap_center@asu` or
+  `bfgs_uma@asu`, `[type@label]` takes the keys of both parts (`n_clusters`
+  and `energy_key`; `fmax` and `task_name`).
+- **Output.** The task writes `structures/type@label/structures.json` and
+  works in `tmp/type@label/`.
+- **Command line.** `--until`, `--from`, `--status` and `--set` take the
+  name `type@label`.
+
+The label does not change the keys in `xtal.info`: `uma@asu` and `uma@xtal`
+both store the energy under `uma`. See [Structure info keys](index.md#structure-info-keys).
+
+Without labels, duplicate task names are auto-indexed (e.g. two `dedup`
+entries become `dedup_1` and `dedup_2`, with sections `[dedup_1]` and
+`[dedup_2]`).
