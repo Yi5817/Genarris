@@ -24,7 +24,7 @@ def init_folders(is_master_in: bool) -> None:
     """
     Initialize folder management.
     """
-    global is_master
+    global is_master  # noqa: PLW0603
     is_master = is_master_in
 
 

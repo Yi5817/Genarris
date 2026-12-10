@@ -14,11 +14,13 @@ __group__ = "https://www.noamarom.com/"
 import importlib
 import logging
 import os
-
-from mpi4py import MPI
+from typing import TYPE_CHECKING
 
 from gnrs.core.task import TaskABC
 from gnrs.parallel.io import read_geometry_out
+
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 GENERATORS = {
     "crystal_generation": "crystal",

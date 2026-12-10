@@ -110,9 +110,11 @@ class RigidCoordinates:
         n = len(self.sites)
         cogs = [
             s.origin + s.directions @ (u / scale)
-            for s, u, scale in zip(self.sites, params[:n], self.cog_scale)
+            for s, u, scale in zip(self.sites, params[:n], self.cog_scale, strict=True)
         ]
-        rotvecs = [s.axes @ angles for s, angles in zip(self.sites, params[n:])]
+        rotvecs = [
+            s.axes @ angles for s, angles in zip(self.sites, params[n:], strict=True)
+        ]
         return lattice_from_params(self.basis, state[:n_lat]), cogs, rotvecs
 
     def offsets(self, rotvecs: list[np.ndarray]) -> np.ndarray:
@@ -122,7 +124,7 @@ class RigidCoordinates:
         return np.concatenate(
             [
                 Rotation.from_rotvec(rv).apply(site.ref_pos)
-                for site, rv in zip(self.sites, rotvecs)
+                for site, rv in zip(self.sites, rotvecs, strict=True)
             ]
         )
 
@@ -159,7 +161,9 @@ class RigidCoordinates:
         """
         lattice = xtal.cell.array
         cogs, angles = [], []
-        for mol, site, scale in zip(self.asu_mol_atoms, self.sites, self.cog_scale):
+        for mol, site, scale in zip(
+            self.asu_mol_atoms, self.sites, self.cog_scale, strict=True
+        ):
             pos = xtal.positions[mol]
             cog = pos.mean(axis=0)
             cog_frac = np.linalg.solve(lattice.T, cog)
@@ -189,7 +193,7 @@ class RigidCoordinates:
         grad_lat = grad_lat - (offsets @ inv_lattice).T @ grad_asu
         grad_cog, grad_rot = [], []
         for site, mol, rv, scale in zip(
-            self.sites, self.asu_mol_atoms, rotvecs, self.cog_scale
+            self.sites, self.asu_mol_atoms, rotvecs, self.cog_scale, strict=True
         ):
             force = grad_asu[mol]
             grad_cog.append(force.sum(axis=0) @ lattice.T @ site.directions / scale)

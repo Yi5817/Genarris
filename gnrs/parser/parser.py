@@ -15,12 +15,15 @@ import json
 import logging
 import os
 from ast import literal_eval
-from collections.abc import Iterable
 from configparser import ConfigParser
 from functools import cache
 from importlib.resources import files
+from typing import TYPE_CHECKING
 
 import yaml
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 logger = logging.getLogger(__name__)
 

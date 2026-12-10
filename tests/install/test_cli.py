@@ -25,6 +25,7 @@ def test_console_script_is_installed(mpi_free_env: dict[str, str]) -> None:
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
     assert proc.returncode == 0, proc.stderr
     for flag in ("--config", "--seed", "--restart", "--overwrite"):
@@ -38,6 +39,7 @@ def test_restart_and_overwrite_are_exclusive(mpi_free_env: dict[str, str]) -> No
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
     assert proc.returncode != 0
     assert "not allowed with" in proc.stderr
@@ -53,6 +55,7 @@ def _gnrs(
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
 
 
@@ -116,5 +119,6 @@ def test_status_and_example_import_no_mpi(
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
     assert proc.returncode == 0, proc.stderr

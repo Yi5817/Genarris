@@ -12,10 +12,12 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import abc
-
-from mpi4py import MPI
+from typing import TYPE_CHECKING
 
 import gnrs.output as gout
+
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 
 class GeneratorABC(abc.ABC):
@@ -66,7 +68,7 @@ class GeneratorABC(abc.ABC):
         """
         gout.print_dict_table(task_set, ["Option", "Value"])
 
-    def write_inputs(self, calc_dir: str) -> None:
+    def write_inputs(self, calc_dir: str) -> None:  # noqa: B027 (optional hook)
         """
         Write the input files the generator needs.
 

@@ -17,14 +17,17 @@ __group__ = "https://www.noamarom.com/"
 
 import logging
 from itertools import combinations, pairwise
+from typing import TYPE_CHECKING
 
 import numpy as np
-from ase import Atoms
 from scipy.optimize import minimize
 from scipy.spatial.distance import cdist
 
 from gnrs.optimize.symm_rigid_press.coordinates import RigidCoordinates
 from gnrs.optimize.symm_rigid_press.energy import ContactEnergy
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +86,7 @@ class RigidPressSymm:
         # Interaction distance of a molecule pair = half lengths + cutoffs
         half = [
             np.linalg.norm(site.ref_pos, axis=1).max() + np.max(self.radius[mol, mol])
-            for site, mol in zip(self.coords.sites, self.asu_mol_atoms)
+            for site, mol in zip(self.coords.sites, self.asu_mol_atoms, strict=True)
         ]
         z = self.coords.z
         self.contacts = ContactEnergy(

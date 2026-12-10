@@ -11,12 +11,16 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-from ase import Atoms
+from typing import TYPE_CHECKING
+
 from ase.io import read
 from dscribe.descriptors import ACSF
-from mpi4py import MPI
 
 from gnrs.core.descriptor import DescriptorABC
+
+if TYPE_CHECKING:
+    from ase import Atoms
+    from mpi4py import MPI
 
 
 class ACSFDescriptor(DescriptorABC):

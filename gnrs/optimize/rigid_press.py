@@ -11,10 +11,14 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-from ase import Atoms
+
+from typing import TYPE_CHECKING
 
 from gnrs.cgenarris.python.rpack.rigid_press import optimize_structure
 from gnrs.core.optimizer import GeometryOptimizerABC
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 
 class RIGID_PRESSOptimizer(GeometryOptimizerABC):

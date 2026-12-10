@@ -16,13 +16,15 @@ import json
 import logging
 import os
 from functools import partial
-
-from mpi4py import MPI
+from typing import TYPE_CHECKING
 
 import gnrs.output as gout
 from gnrs.core.task import TaskABC
 from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.structs import DistributedStructs
+
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 

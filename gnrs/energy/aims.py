@@ -13,14 +13,17 @@ __group__ = "https://www.noamarom.com/"
 
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from ase import Atoms
 from ase.calculators.aims import Aims, AimsProfile
 from ase.io import read
 
 from gnrs.core.energy import EnergyCalculatorABC
 from gnrs.energy.presets import load_settings
 from gnrs.gnrsutil.mpi_cmd import build_dft_command
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 _K_GRID_KEYS = {"k_grid", "kpts", "k_grid_density"}
 

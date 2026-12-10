@@ -4,7 +4,7 @@ Unit tests for structure checkpoints. Run in a single process (no mpirun).
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from ase import Atoms
@@ -12,6 +12,9 @@ from mpi4py import MPI
 
 import gnrs.parallel as gp
 from gnrs.parallel.structs import DistributedStructs
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.skipif(
     MPI.COMM_WORLD.Get_size() != 1, reason="single-process unit test"

@@ -6,10 +6,9 @@ Run with or without mpirun.
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
-import pytest
 from ase import Atoms
 from mpi4py import MPI
 
@@ -19,6 +18,11 @@ from gnrs.cluster.cluster_task import ClusterSelectionTask
 from gnrs.cluster.kmeans import KMEANSCluster
 from gnrs.selection.score import SCORESelection
 from gnrs.selection.window import WINDOWSelection
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
 
 comm = MPI.COMM_WORLD
 

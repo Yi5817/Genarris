@@ -14,8 +14,10 @@ __group__ = "https://www.noamarom.com/"
 import logging
 from collections import defaultdict
 from logging.handlers import BufferingHandler
+from typing import TYPE_CHECKING
 
-from mpi4py import MPI
+if TYPE_CHECKING:
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 

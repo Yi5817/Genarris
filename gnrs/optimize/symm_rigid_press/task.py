@@ -12,11 +12,10 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import logging
-from collections.abc import Callable, Collection
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from ase import Atoms
 from ase.io import read
 from mpi4py import MPI
 
@@ -25,6 +24,11 @@ from gnrs.core.optimizer import GeometryOptimizerABC
 from gnrs.gnrsutil.core import check_no_changes_in_covalent_matrix
 from gnrs.optimize.symm_rigid_press.batch import RigidPressBatch
 from gnrs.optimize.symm_rigid_press.optimizer import RigidPressSymm
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection
+
+    from ase import Atoms
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +180,7 @@ class SYMM_RIGID_PRESSOptimizer(GeometryOptimizerABC):
         converged = RigidPressBatch(list(opts.values())).run(
             [structs[name] for name in opts], self.tol, self.maxiter, self.batch_size
         )
-        for name, status in zip(opts, converged):
+        for name, status in zip(opts, converged, strict=True):
             structs[name].info[self.opt_name] = "converged" if status else "unconverged"
 
     def update(self, xtal: Atoms) -> None:

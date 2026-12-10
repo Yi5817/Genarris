@@ -11,7 +11,6 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-import argparse
 import fcntl
 import json
 import logging
@@ -21,6 +20,7 @@ import socket
 import sys
 import time
 from contextlib import suppress
+from typing import TYPE_CHECKING
 
 from mpi4py import MPI
 
@@ -41,6 +41,9 @@ from gnrs.core.restart import RESTART_FILE, Restart, RestartError
 from gnrs.gnrsutil.core import check_if_exp_found
 from gnrs.parser import UserSettingsParser
 from gnrs.parser.parser import apply_overrides, parse_value
+
+if TYPE_CHECKING:
+    import argparse
 
 # Task types after which the pool is searched for the experimental structure
 _POOL_LEVEL = ("dedup", "ap_", "kmeans_", "window", "score")
@@ -217,7 +220,7 @@ class Genarris:
         error = None
         if self.is_master:
             path = os.path.join(self.work_dir, ".gnrs.lock")
-            self._lock = open(path, "a+")
+            self._lock = open(path, "a+")  # noqa: SIM115 (held until exit)
             try:
                 fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

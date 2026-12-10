@@ -104,7 +104,7 @@ def test_changing_settings_of_completed_task_is_refused(tmp_path: Path) -> None:
     manager = _manager(
         tmp_path, completed=["generation"], config={"generation": {"sr": 0.9}}
     )
-    with pytest.raises(RestartError, match="generation.sr: 0.95 -> 0.9"):
+    with pytest.raises(RestartError, match=r"generation.sr: 0.95 -> 0.9"):
         _apply(manager, _saved(generation={"sr": 0.95}))
 
 
@@ -116,7 +116,7 @@ def test_instance_overrides_of_completed_task_are_frozen(tmp_path: Path) -> None
         completed=["generation", "dedup_1"],
         config={"dedup": {"tol": 0.1}, "dedup_1": {"tol": 0.3}},
     )
-    with pytest.raises(RestartError, match="dedup_1.tol: 0.2 -> 0.3"):
+    with pytest.raises(RestartError, match=r"dedup_1.tol: 0.2 -> 0.3"):
         _apply(manager, _saved(tasks, dedup={"tol": 0.1}, dedup_1={"tol": 0.2}))
 
 
@@ -129,13 +129,13 @@ def test_method_sections_of_completed_task_are_frozen(tmp_path: Path) -> None:
         config={"bfgs": {"maxiter": 100}, "maceoff": {"model_size": "small"}},
     )
     saved = _saved(tasks, bfgs={"maxiter": 100}, maceoff={"model_size": "large"})
-    with pytest.raises(RestartError, match="maceoff.model_size: 'large' -> 'small'"):
+    with pytest.raises(RestartError, match=r"maceoff.model_size: 'large' -> 'small'"):
         _apply(manager, saved)
 
 
 def test_run_settings_are_frozen_even_without_completed_tasks(tmp_path: Path) -> None:
     manager = _manager(tmp_path, config={"master": {"z": 4, "log_level": "debug"}})
-    with pytest.raises(RestartError, match="master.z: 2 -> 4") as info:
+    with pytest.raises(RestartError, match=r"master.z: 2 -> 4") as info:
         _apply(manager, _saved(master={"z": 2, "log_level": "info"}))
     assert "log_level" not in str(info.value)
 
@@ -216,11 +216,11 @@ def test_moved_run_directory_rebases_the_saved_paths(tmp_path: Path) -> None:
 
 def test_load_rejects_file_of_older_release(tmp_path: Path) -> None:
     _write(tmp_path, _saved(), version=None)
-    with pytest.raises(RestartError, match="older Genarris release.*--overwrite"):
+    with pytest.raises(RestartError, match=r"older Genarris release.*--overwrite"):
         _manager(tmp_path).load()
 
 
 def test_load_rejects_corrupt_file(tmp_path: Path) -> None:
     (tmp_path / "restart.json").write_text("{not json")
-    with pytest.raises(RestartError, match="corrupted.*--overwrite"):
+    with pytest.raises(RestartError, match=r"corrupted.*--overwrite"):
         _manager(tmp_path).load()

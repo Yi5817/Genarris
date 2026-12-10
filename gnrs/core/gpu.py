@@ -74,9 +74,11 @@ class GPUDeviceManager:
         # Assign GPUs by node-local rank: the first
         # num_gpus * max_workers_per_gpu ranks on each node become workers.
         self.gpu_id: int | None = None
-        if self.num_gpus > 0:
-            if self.local_rank < self.num_gpus * self.max_workers_per_gpu:
-                self.gpu_id = self.local_rank % self.num_gpus
+        if (
+            self.num_gpus > 0
+            and self.local_rank < self.num_gpus * self.max_workers_per_gpu
+        ):
+            self.gpu_id = self.local_rank % self.num_gpus
 
         is_node_lead = self.local_rank == 0
         gathered = comm.allgather(

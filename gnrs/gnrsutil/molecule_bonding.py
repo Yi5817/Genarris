@@ -54,10 +54,8 @@ def construct_intermolecular_dist_dict() -> None:
     """
     Constructs the intermolecular distance dictionary with vdW radii.
     """
-    global intermolecular_dist
-
     # Construct vdw contact distances for pairwise_dist dictionary
-    pair_keys = construct_pair_keys([x for x in atomic_numbers.keys()])
+    pair_keys = construct_pair_keys(list(atomic_numbers.keys()))
     pair_keys = pair_keys.ravel()
 
     for pair in pair_keys:
@@ -252,19 +250,16 @@ class MoleculeBonding:
                         bond_ele = self.ele[bonding]
                         unique_ele = np.unique(bond_ele)
                         # C-O-C
-                        if len(unique_ele) == 1 and unique_ele[0] == "C":
-                            self.acceptor_idx.append(i)
-                        # H-O-H
-                        elif len(unique_ele) == 1 and unique_ele[0] == "H":
-                            self.acceptor_idx.append(i)
-                        # R-O-H
-                        elif "H" in bond_ele:
+                        if (
+                            (len(unique_ele) == 1 and unique_ele[0] == "C")
+                            or (len(unique_ele) == 1 and unique_ele[0] == "H")
+                            or "H" in bond_ele
+                        ):
                             self.acceptor_idx.append(i)
 
                 # Check for terminal nitrogen
-                if ele == "N":
-                    if len(bonding) <= 2:
-                        self.acceptor_idx.append(i)
+                if ele == "N" and len(bonding) <= 2:
+                    self.acceptor_idx.append(i)
 
         return self.donor_idx, self.acceptor_idx
 
@@ -291,9 +286,9 @@ class BondNeighborhood:
 
     """
 
-    def __init__(self, radius=1, mb_kwargs={"natural_cutoff_mult": 1.2, "skin": 0}):
+    def __init__(self, radius=1, mb_kwargs=None):
         self.radius = radius
-        self.mb_kwargs = mb_kwargs
+        self.mb_kwargs = mb_kwargs or {"natural_cutoff_mult": 1.2, "skin": 0}
         if radius != 1:
             raise Exception("Radius greater than 1 not implemented")
 
@@ -343,7 +338,7 @@ class BondNeighborhood:
         neighbors = [[[]] for x in g.nodes]
 
         for i, idx_list in enumerate(neighbors):
-            neighbor_list = [x for x in g.adj[i]]
+            neighbor_list = list(g.adj[i])
             neighbor_list.append(i)
             idx_list[0] += neighbor_list
 

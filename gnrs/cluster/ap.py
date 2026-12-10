@@ -397,12 +397,12 @@ class APCluster(ClusterABC):
             )
             rest = [x for ids, x in self.structs.items() if ids not in self.sample]
             if rest:
-                labels, features = zip(*exemplars)
+                labels, features = zip(*exemplars, strict=True)
                 nearest = pairwise_distances_argmin(
                     np.array([x.info[self.feature_name][0] for x in rest]),
                     np.array(features),
                 )
-                for xtal, i in zip(rest, nearest):
+                for xtal, i in zip(rest, nearest, strict=True):
                     xtal.info[self.cluster_method] = labels[i]
 
         logger.debug("Completed predicting clusters")
@@ -499,7 +499,9 @@ class APCluster(ClusterABC):
         exemplar_indices = np.array(cluster_centers, dtype="int")
         exemplar_ids = [self.ids[idx] for idx in exemplar_indices]
 
-        assigned_cluster = {str(_id): label for _id, label in zip(self.ids, labels)}
+        assigned_cluster = {
+            str(_id): label for _id, label in zip(self.ids, labels, strict=True)
+        }
 
         return {
             "n_clusters": n_clusters,
@@ -530,7 +532,7 @@ class APCluster(ClusterABC):
                 - n_cluster: Number of clusters found
                 - new_pref_range: New preference range to try
         """
-        n_clusters, pref_list = map(list, zip(*n_clusters_pref))
+        n_clusters, pref_list = map(list, zip(*n_clusters_pref, strict=True))
         sorted_clusters_with_indices = sorted(
             (clu, idx) for idx, clu in enumerate(n_clusters)
         )

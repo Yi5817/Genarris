@@ -41,7 +41,7 @@ def print_status(config_path: str, task: str = "") -> int:
     for message in warnings:
         print(f"WARNING: {message}")
     code = 0
-    for pos, (spec, kind) in enumerate(zip(specs, kinds), 1):
+    for pos, (spec, kind) in enumerate(zip(specs, kinds, strict=True), 1):
         if task and spec.instance_id != task:
             continue
         record = info.get(spec.instance_id)

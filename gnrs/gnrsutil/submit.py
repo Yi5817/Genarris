@@ -11,16 +11,20 @@ import logging
 import pickle
 import shlex
 import shutil
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import submitit
-from ase import Atoms
-from mpi4py import MPI
 
 import gnrs.output as gout
 from gnrs.core.registry import TaskPending
 from gnrs.parser.parser import load_defaults
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from ase import Atoms
+    from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +99,7 @@ def run_submitted(
         pool = {name: xtal for part in pool for name, xtal in part.items()}
     if comm.rank == 0 and pool:
         folders = [str(task_dir / name) for name in pool]
-        for xtal, folder in zip(pool.values(), folders):
+        for xtal, folder in zip(pool.values(), folders, strict=True):
             shutil.rmtree(folder, ignore_errors=True)
             write_inputs(xtal, folder)
         executor = make_executor(task_dir / "slurm", slurm, cluster)
@@ -105,10 +109,10 @@ def run_submitted(
         try:
             if slurm.get("job_array"):
                 # One sbatch call; the cluster limits the size of an array
-                jobs.update(zip(pool, executor.map_array(run, scripts)))
+                jobs.update(zip(pool, executor.map_array(run, scripts), strict=True))
             else:
                 # One sbatch call per structure
-                for name, script in zip(pool, scripts):
+                for name, script in zip(pool, scripts, strict=True):
                     jobs[name] = executor.submit(run, script)
         finally:
             # A failed sbatch call must not lose the jobs already submitted:
