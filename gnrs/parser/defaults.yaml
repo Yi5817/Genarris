@@ -175,7 +175,7 @@ ap:
   convergence_iter: 15
   preference_range: quantile
   max_sampling_attempts: 10
-  clusters_tol: 0.5
+  clusters_tol: 0.05
   max_ap_attempts: 10
   max_ap_workers: 8
   debug_mode: false

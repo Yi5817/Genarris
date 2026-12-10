@@ -56,7 +56,7 @@ debug_mode              = False
 `preference_range` : `str` | `list[float]` | default = `quantile`.
 : Initial preference range. available options are `quantile` and `mean-median`.
 
-`clusters_tol` : `int` | `float` | default = `0.5`.
+`clusters_tol` : `int` | `float` | default = `0.05`.
 : Tolerance on the final cluster count. An integer is absolute; a float is relative to `n_clusters`.
 
 `max_ap_attempts` : `int` | default = `10`.
