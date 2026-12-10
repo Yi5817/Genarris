@@ -28,7 +28,7 @@ crystal_generation: &crystal_generation
   tol: 0.1
   symprec: 0.001
   lattice_norm_dev: 0.4
-  lattice_angle_std: 8
+  lattice_angle_std: 8.0
   natural_cutoff_mult: 1.1
   seed: null
 
@@ -150,7 +150,7 @@ dedup:
   rmsd_tol: 0.5
   stol: 0.5
   ltol: 0.5
-  angle_tol: 10
+  angle_tol: 10.0
   energy_key: null
   group_by_spg: true
   group_by_asu: false
