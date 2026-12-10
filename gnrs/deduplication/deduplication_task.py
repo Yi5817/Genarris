@@ -15,15 +15,14 @@ import logging
 import os
 
 from mpi4py import MPI
-from pymatgen.analysis.structure_matcher import StructureMatcher
 
 import gnrs.output as gout
-import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
-from gnrs.deduplication.dedup import dedup_group, group_by_spg
+from gnrs.deduplication.dedup import dedup
+from gnrs.deduplication.matchers import MATCHERS
 from gnrs.parallel.structs import DistributedStructs
 
-logger = logging.getLogger("DuplicateRemovalTask")
+logger = logging.getLogger(__name__)
 
 
 class DuplicateRemovalTask(TaskABC):
@@ -66,17 +65,7 @@ class DuplicateRemovalTask(TaskABC):
         Returns:
             Task settings dictionary
         """
-        cfg = self._merge_config(self.TASK_NAME, self._active_instance_id)
-        if not cfg:
-            cfg = self.config.get("dedup", {})
-        task_set = {
-            "stol": cfg.get("stol", 0.5),
-            "ltol": cfg.get("ltol", 0.5),
-            "angle_tol": cfg.get("angle_tol", 10),
-            "energy_key": cfg.get("energy_key", None),
-            "group_by_spg": cfg.get("group_by_spg", True),
-        }
-        return task_set
+        return dict(self.settings(self.TASK_NAME))
 
     def print_settings(self, task_set: dict) -> None:
         """
@@ -88,18 +77,13 @@ class DuplicateRemovalTask(TaskABC):
         gout.emit("Duplicate Removal Settings:")
         super().print_settings(task_set)
 
-    def create_folders(self) -> None:
-        """
-        Create output folders."""
-        super().create_folders()
-
     def perform_task(self, task_set: dict) -> None:
         """
         Execute the duplicate removal task.
 
         This method:
-        1. Groups structures by space group
-        2. Removes duplicates from each space group in parallel
+        1. Groups structures by parent ASU and space group, if set
+        2. Removes duplicates from each group in parallel
         3. Scatters the deduplicated pool back across ranks
 
         Args:
@@ -107,56 +91,15 @@ class DuplicateRemovalTask(TaskABC):
         """
         os.chdir(self.calc_dir)
 
-        energy_key = task_set.pop("energy_key")
-        use_spg_groups = task_set.pop("group_by_spg")
-        matcher = StructureMatcher(**task_set)
+        energy_key = task_set.get("energy_key")
+        periodic = self.pool_is_periodic()
+        keys = ["asu"] if task_set["group_by_asu"] else []
+        if task_set["group_by_spg"] and periodic:
+            keys.append("spg")
+        method = task_set.get("method") or ("pymatgen" if periodic else "rmsd")
+        matcher = MATCHERS[method](task_set)
 
-        all_structs = gp.comm.gather(self.structs, root=0)
-
-        combined = {}
-        if gp.is_master:
-            for d in all_structs:
-                combined.update(d)
-            del all_structs
-
-        if use_spg_groups:
-            spg_groups = {}
-            spg_keys = []
-            if gp.is_master:
-                spg_groups = group_by_spg(combined)
-                spg_keys = sorted(spg_groups.keys())
-                gout.emit(
-                    f"Deduplicating {len(combined)} structures across {len(spg_keys)} space groups"
-                )
-                del combined
-
-            spg_keys = gp.comm.bcast(spg_keys, root=0)
-
-            unique = {}
-            for spg in spg_keys:
-                pool = spg_groups.pop(spg, {}) if gp.is_master else {}
-                kept = dedup_group(pool, matcher, spg, energy_key)
-                unique.update(kept)
-        else:
-            if gp.is_master:
-                gout.emit(f"Deduplicating all {len(combined)} structures")
-            unique = dedup_group(
-                combined if gp.is_master else {},
-                matcher,
-                None,
-                energy_key,
-            )
-
-        # Scatter deduplicated pool back across ranks
-        ds = DistributedStructs(unique)
-        ds.redistribute()
-        self.structs = ds.structs
-
-    def collect_results(self) -> None:
-        """
-        Write surviving structures to disk.
-        """
-        super().collect_results()
+        self.structs = dedup(self.structs, matcher, keys, energy_key)
 
     def analyze(self) -> None:
         """
@@ -165,12 +108,13 @@ class DuplicateRemovalTask(TaskABC):
         logger.debug("Performing analysis")
         sdict = DistributedStructs(self.structs)
         num_structs = sdict.get_num_structs()
-        vol_stat = sdict.get_statistics("get_volume", ptype="method")
         gout.print_sub_section("Pool Analysis")
         gout.emit(f"Total number of structures after deduplication = {num_structs}")
         gout.emit("")
-        gout.emit("Unit Cell Volume Statistics after deduplication:")
-        gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
+        if self.pool_is_periodic():
+            vol_stat = sdict.get_statistics("get_volume", ptype="method")
+            gout.emit("Unit Cell Volume Statistics after deduplication:")
+            gout.print_dict_table(vol_stat, header=["Stat", "Volume (A^3)"])
 
     def finalize(self) -> None:
         """

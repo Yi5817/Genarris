@@ -17,8 +17,6 @@ from __future__ import annotations
 __author__ = ["Vahe Gharakhanyan"]
 __email__ = "vaheg@meta.com"
 
-from ase import Atoms
-
 from gnrs.core.energy import EnergyCalculatorABC
 
 
@@ -46,24 +44,3 @@ class UMAEnergy(EnergyCalculatorABC):
                 ),
                 task_name=task_name,
             )
-
-    def initialize(self) -> None:
-        """
-        Initialize the energy calculator.
-        """
-
-    def compute(self, xtal: Atoms) -> None:
-        """
-        Compute the energy of the crystal.
-        """
-        xtal.calc = self.calc
-        try:
-            energy = xtal.get_potential_energy()
-        except Exception:
-            energy = 0
-        xtal.info[self.energy_name] = energy
-
-    def finalize(self) -> None:
-        """
-        Finalize the energy calculator.
-        """

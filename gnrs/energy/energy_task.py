@@ -21,10 +21,10 @@ from mpi4py import MPI
 
 import gnrs.output as gout
 from gnrs.core.task import TaskABC
+from gnrs.gnrsutil.submit import run_submitted
 from gnrs.parallel.structs import DistributedStructs
 
-AVAILABLE_CALCULATORS = ["DFTB", "AIMS", "MACEOFF", "UMA", "VASP", "AIMNET"]
-logger = logging.getLogger("EnergyCalcTask")
+logger = logging.getLogger(__name__)
 
 
 class EnergyCalculationTask(TaskABC):
@@ -53,16 +53,9 @@ class EnergyCalculationTask(TaskABC):
         """
         super().__init__(comm, config, gnrs_info, instance_id=instance_id)
         self.energy_name = energy_method.lower()
-        self.energy_class = self.energy_name.upper() + "Energy"
-        self.energy_file = f"gnrs.energy.{self.energy_name}"
-
-        try:
-            energy_module = importlib.import_module(self.energy_file)
-            self.energy_calc = getattr(energy_module, self.energy_class)
-        except (ImportError, AttributeError):
-            logger.warn("Unable to find requested energy calculation method.")
-            logger.warn(f"Available calculators: {AVAILABLE_CALCULATORS}")
-            raise
+        # The registry has checked the name: gnrs/energy/<name>.py, <NAME>Energy
+        energy_module = importlib.import_module(f"gnrs.energy.{self.energy_name}")
+        self.energy_calc = getattr(energy_module, f"{self.energy_name.upper()}Energy")
 
     def initialize(self) -> None:
         """
@@ -77,32 +70,35 @@ class EnergyCalculationTask(TaskABC):
         """
         Pack the settings for the energy calculation task.
         """
-        task_set = {**self._merge_config(self.energy_name, self._active_instance_id)}
-        return task_set
-
-    def print_settings(self, task_settings: dict) -> None:
-        """
-        Print the settings for the energy calculation task.
-        """
-        super().print_settings(task_settings)
-
-    def create_folders(self) -> None:
-        """
-        Create the folders for the energy calculation task.
-        """
-        super().create_folders()
+        return self.settings(self.energy_name)
 
     def perform_task(self, task_settings: dict) -> None:
         """
         Perform the energy calculation task.
         """
-        if "energy_settings_path" in task_settings:
-            set_file = task_settings["energy_settings_path"]
-            with open(set_file) as jfile:
+        task_settings["energy_settings"] = {}
+        if task_settings.get("energy_settings_path"):
+            with open(task_settings["energy_settings_path"]) as jfile:
                 task_settings["energy_settings"] = json.load(jfile)
 
-        # Create and change dirs
         os.chdir(self.calc_dir)
+        if task_settings.get("submit"):
+            calc = self.energy_calc(self.comm, task_settings, self.energy_name)
+            results = run_submitted(
+                self.comm,
+                self.structs,
+                self.calc_dir,
+                self.config.get("slurm", {}),
+                calc.job_command,
+                calc.write_inputs,
+                calc.read_output,
+            )
+            for name, final in results.items():
+                energy = final.get_potential_energy()
+                self.structs[name].info[self.energy_name] = energy
+            return
+
+        # Create and change dirs
         dir_name = "rank_" + str(self.rank)
         if not os.path.exists(dir_name):
             os.mkdir(dir_name)
@@ -118,12 +114,6 @@ class EnergyCalculationTask(TaskABC):
             on_structure_done=partial(self.dsdict.checkpoint_save, self.rank_calc_dir),
             done=self.dsdict.done,
         )
-
-    def collect_results(self) -> None:
-        """
-        Collect the results from the energy calculation task.
-        """
-        super().collect_results()
 
     def analyze(self) -> None:
         """

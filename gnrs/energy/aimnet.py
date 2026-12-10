@@ -13,8 +13,6 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
-from ase import Atoms
-
 from gnrs.core.energy import EnergyCalculatorABC
 
 
@@ -36,24 +34,3 @@ class AIMNETEnergy(EnergyCalculatorABC):
             model = self.tsk_set.get("model", "aimnet2")
             self.calc = AIMNet2ASE(model)
             self.calc.base_calc.set_lrcoulomb_method("ewald")
-
-    def initialize(self) -> None:
-        """
-        Initialize the energy calculator.
-        """
-
-    def compute(self, xtal: Atoms) -> None:
-        """
-        Compute the energy of the crystal.
-        """
-        xtal.calc = self.calc
-        try:
-            energy = xtal.get_potential_energy()
-        except Exception:
-            energy = 0
-        xtal.info[self.energy_name] = energy
-
-    def finalize(self) -> None:
-        """
-        Finalize the energy calculator.
-        """

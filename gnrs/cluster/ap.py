@@ -14,17 +14,20 @@ __group__ = "https://www.noamarom.com/"
 import logging
 import os
 from bisect import bisect_left
+from itertools import chain
 
 import numpy as np
 from mpi4py import MPI
 from sklearn.cluster import AffinityPropagation
+from sklearn.metrics import pairwise_distances_argmin
 from sklearn.metrics.pairwise import euclidean_distances
 
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.cluster import ClusterABC
 
-logger = logging.getLogger("AP")
+logger = logging.getLogger(__name__)
+IDS_DTYPE = "<U16"
 
 
 class APCluster(ClusterABC):
@@ -62,10 +65,6 @@ class APCluster(ClusterABC):
         self.ids_file = self.tsk_set.get("ids_file", "ids.dat")
         self.simmat_file = self.tsk_set.get("simmat_file", "similarity_matrix.dat")
         self.feature_file = self.tsk_set.get("feature_file", "acsf.dat")
-        # Internal variables
-        self.preference = None
-        self.success_rank = None
-        self.final_n_clusters = None
         # AP model
         self.ap_model = None
         self.max_ap_attempts = self.tsk_set.get("max_ap_attempts", 10)
@@ -82,21 +81,36 @@ class APCluster(ClusterABC):
             key=self.rank,
         )
 
+    fit_power = 2
+
+    @staticmethod
+    def fit_bytes(n_samples: int, n_features: int, n_ranks: int, settings: dict) -> int:
+        """
+        Estimated memory of the fit on one node in bytes. Every AP worker
+        holds the float32 similarity matrix and six work arrays of that size.
+
+        Args:
+            n_samples: Number of structures to fit on
+            n_features: Length of the feature vector (not used)
+            n_ranks: Number of MPI ranks
+            settings: Task settings
+        """
+        return 28 * n_samples**2 * min(settings.get("max_ap_workers", 8), n_ranks)
+
     def initialize(self) -> None:
         """
-        Initialize the clustering by gathering crystal structures and computing similarity matrix.
+        Prepare the fit on the sample. Collective.
 
         This method:
-        1. Gathers structures from all processes
-        2. Computes or loads feature vectors
-        3. Computes or loads similarity matrix
-        4. Sets up preference range for AP clustering
-        5. Initializes the AP model
+        1. Gathers the feature vectors of the sample to rank 0
+        2. Writes the similarity matrix to a file that the AP workers map,
+           or reuses the file of an earlier run on the same features
+        3. Sets up the preference range for AP clustering
         """
         local_features = np.array(
-            [xtal.info[self.feature_name][0, :] for xtal in self.structs.values()]
+            [xtal.info[self.feature_name][0, :] for xtal in self.sample.values()]
         )
-        local_ids = list(self.structs.keys())
+        local_ids = list(self.sample.keys())
 
         all_features = self.comm.gather(local_features, root=0)
         all_ids = self.comm.gather(local_ids, root=0)
@@ -114,13 +128,13 @@ class APCluster(ClusterABC):
 
             ids_array = np.array(
                 [_id for sublist in all_ids if sublist is not None for _id in sublist],
-                dtype="<U15",
+                dtype=IDS_DTYPE,
             )
 
             # Reuse cached files only if they were built from the same
             # structure pool: stale files from a previous run would key
             # the cluster assignments by old structure IDs.
-            use_cache = self._cache_is_valid(ids_array, n_samples, n_features)
+            use_cache = self._cache_is_valid(ids_array, all_features)
             if not use_cache and any(
                 os.path.exists(f)
                 for f in (self.feature_file, self.simmat_file, self.ids_file)
@@ -179,14 +193,14 @@ class APCluster(ClusterABC):
             if not use_cache:
                 gout.emit(f"Creating IDs file: {self.ids_file}")
                 self.ids = np.memmap(
-                    self.ids_file, dtype="<U15", mode="w+", shape=ids_array.shape
+                    self.ids_file, dtype=IDS_DTYPE, mode="w+", shape=ids_array.shape
                 )
                 self.ids[:] = ids_array[:]
                 self.ids.flush()
             else:
                 gout.emit(f"Loading IDs file: {self.ids_file}")
                 self.ids = np.memmap(
-                    self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+                    self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
                 )
             del ids_array
             del all_ids
@@ -209,20 +223,17 @@ class APCluster(ClusterABC):
                 shape=(n_samples, n_samples),
             )
             self.ids = np.memmap(
-                self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+                self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
             )
         elif not self.is_master:
             self.ids = np.memmap(
-                self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+                self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
             )
 
         # Preference range: compute on rank 0 only, then broadcast to all.
         if self.is_master:
             if self.preference_range == "quantile":
-                self.preference_range = [
-                    float(np.quantile(self.sim_mat, 0.05)),
-                    float(np.quantile(self.sim_mat, 0.95)),
-                ]
+                self.preference_range = np.quantile(self.sim_mat, [0.05, 0.95]).tolist()
             elif self.preference_range == "mean-median":
                 self.preference_range = sorted(
                     [float(np.mean(self.sim_mat)), float(np.median(self.sim_mat))]
@@ -263,7 +274,7 @@ class APCluster(ClusterABC):
 
         while n_attempts < self.max_sampling_attempts:
             gout.emit(
-                f"Beginning attempt {n_attempts} with preference range "
+                f"Beginning attempt {n_attempts + 1} with preference range "
                 f"[{pref_range[0]:.4f}, {pref_range[-1]:.4f}] "
                 f"on {self.n_ap_workers} AP workers"
             )
@@ -330,23 +341,26 @@ class APCluster(ClusterABC):
             )
             n_attempts += 1
 
-        if converged_result is not None and converged_result["converged"]:
+        if not converged_result["converged"]:
+            raise RuntimeError(
+                "Affinity Propagation did not converge at any preference. Raise "
+                f"[ap] damping (now {self.damping}) towards 0.9, or raise "
+                f"max_iter (now {self.max_iter})."
+            )
+        n_found = converged_result["n_cluster"]
+        if abs(n_found - self.n_clusters) <= (self.clusters_tol or 0):
             gout.emit("Affinity Propagation with fixed number of clusters succeeded!")
         else:
-            gout.emit(
-                f"Failed to cluster to {self.n_clusters} clusters "
-                f"with tolerance {self.clusters_tol}"
+            gout.warning(
+                f"Affinity Propagation found {n_found} clusters; the target is "
+                f"{self.n_clusters} +/- {self.clusters_tol or 0}. Genarris "
+                f"continues with {n_found}. To come closer, raise [ap] "
+                "max_sampling_attempts or clusters_tol."
             )
 
         # The winning rank is identified within the AP sub-communicator.
         # Broadcast the result from the winning AP worker to all ranks
-        if converged_result is not None and converged_result["converged"]:
-            winning_ap_rank = converged_result["rank"]
-        else:
-            winning_ap_rank = 0
-
-        # Map the AP-local rank back to the global rank
-        winning_global_rank = winning_ap_rank
+        winning_global_rank = converged_result["rank"]
 
         self.result = self.comm.bcast(
             self.result if self.rank == winning_global_rank else None,
@@ -358,20 +372,39 @@ class APCluster(ClusterABC):
 
     def predict(self) -> int:
         """
-        Assign cluster labels to structures.
+        Assign cluster labels to structures. A structure outside the sample
+        gets the cluster of the nearest exemplar, as in
+        ``sklearn.cluster.AffinityPropagation.predict``. Collective.
 
         Returns:
             int: Final number of clusters
         """
         # Assign cluster labels to structures
-        for ids, xtal in self.structs.items():
+        exemplars = []
+        for ids, xtal in self.sample.items():
             label = self.result["assigned_cluster"][ids]
             if ids in self.result["exemplar_ids"]:
                 xtal.info[self.cluster_method] = str(label) + "_center"
+                exemplars.append((str(label), xtal.info[self.feature_name][0]))
             else:
                 xtal.info[self.cluster_method] = str(label)
 
-        logger.info("Completed predicting clusters")
+        if self.sample is not self.structs:
+            exemplars = sorted(
+                chain.from_iterable(self.comm.allgather(exemplars)),
+                key=lambda exemplar: exemplar[0],
+            )
+            rest = [x for ids, x in self.structs.items() if ids not in self.sample]
+            if rest:
+                labels, features = zip(*exemplars)
+                nearest = pairwise_distances_argmin(
+                    np.array([x.info[self.feature_name][0] for x in rest]),
+                    np.array(features),
+                )
+                for xtal, i in zip(rest, nearest):
+                    xtal.info[self.cluster_method] = labels[i]
+
+        logger.debug("Completed predicting clusters")
         return self.result["n_clusters"]
 
     def finalize(self) -> None:
@@ -386,22 +419,20 @@ class APCluster(ClusterABC):
         gout.emit("Completed AP clustering.\n")
         gout.emit("")
 
-    def _cache_is_valid(
-        self, ids_array: np.ndarray, n_samples: int, n_features: int
-    ) -> bool:
+    def _cache_is_valid(self, ids_array: np.ndarray, features: np.ndarray) -> bool:
         """
         Check whether the cached feature/similarity/ID files match the
         current structure pool.
 
         Args:
             ids_array: IDs of the current structures.
-            n_samples: Number of structures.
-            n_features: Feature vector length.
+            features: Feature vectors of the current structures, float32.
 
         Returns:
             True if all three cache files exist, have the expected sizes,
-            and the cached IDs equal the current structure IDs.
+            and the cached IDs and features equal the current ones.
         """
+        n_samples, n_features = features.shape
         itemsize = np.dtype(np.float32).itemsize
         expected_sizes = {
             self.feature_file: n_samples * n_features * itemsize,
@@ -416,9 +447,15 @@ class APCluster(ClusterABC):
             return False
 
         cached_ids = np.memmap(
-            self.ids_file, dtype="<U15", mode="r", shape=(n_samples,)
+            self.ids_file, dtype=IDS_DTYPE, mode="r", shape=(n_samples,)
         )
-        return bool(np.array_equal(cached_ids, ids_array))
+        # The IDs hash the geometry only: a changed descriptor keeps the IDs
+        cached_features = np.memmap(
+            self.feature_file, dtype="float32", mode="r", shape=features.shape
+        )
+        return np.array_equal(cached_ids, ids_array) and np.array_equal(
+            cached_features, features
+        )
 
     def _affinity_propagation(self, pref: float, pref_range: list) -> dict:
         """
@@ -432,7 +469,7 @@ class APCluster(ClusterABC):
             clustering = self.ap_model.fit(self.sim_mat)
 
             # Check if clustering converged
-            if clustering.labels_[0] != -1:
+            if clustering.n_iter_ < self.max_iter and clustering.labels_[0] != -1:
                 break
 
             # If not converged, try a random preference value
@@ -447,9 +484,8 @@ class APCluster(ClusterABC):
             pref = round(new_pref, 4)
 
             if self.debug_mode:
-                print(
-                    f"preference: {pref} failed to converge. Trying a random preference: {new_pref}",
-                    flush=True,
+                logger.debug(
+                    f"preference: {pref} failed to converge. Trying a random preference: {new_pref}"
                 )
 
             if iteration == self.max_ap_attempts - 1:

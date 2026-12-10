@@ -8,7 +8,7 @@
 
 <p align="center" class="badges">
 <a href="https://github.com/Yi5817/Genarris/releases"><img src="https://img.shields.io/github/v/release/Yi5817/Genarris?filter=gnrs-*&display_name=release&label=version&color=green" alt="Version"></a>
-<a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+"></a>
+<a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+"></a>
 <a href="https://github.com/Yi5817/Genarris/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-blue" alt="License"></a>
 <a href="https://doi.org/10.1021/acs.jctc.5c01080"><img src="https://img.shields.io/badge/DOI-10.1021%2Facs.jctc.5c01080-blue" alt="DOI"></a>
 </p>
@@ -70,7 +70,7 @@ CSP results and applications.
 :gutter: 3
 
 :::{grid-item-card} 🔬 Structure Generation
-Random crystal generation across all 230 space groups.
+Random crystal generation across all 230 space groups, and asymmetric units for multi-component crystals.
 :::
 
 :::{grid-item-card} 📐 Rigid Press
@@ -136,6 +136,10 @@ Configurable CSP workflows with extensible base classes.
 
 :::{admonition} Please cite
 :class: tip
+
+Chen, X., Yang, Y., Huang, J., Wu, X., & Marom, N.
+Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0.
+*ChemRxiv* (2026). <https://doi.org/10.26434/chemrxiv.15005842/v1>
 
 Yang, Y., Tom, R., Wui, J. A., Moussa, J. E., & Marom, N.
 Genarris 3.0: Generating Close-Packed Molecular Crystal Structures with Rigid Press.

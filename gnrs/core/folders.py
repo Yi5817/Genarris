@@ -17,7 +17,7 @@ import os
 from gnrs.core.molecule import Molecule
 
 is_master = False
-logger = logging.getLogger("folders")
+logger = logging.getLogger(__name__)
 
 
 def init_folders(is_master_in: bool) -> None:
@@ -34,14 +34,6 @@ def mkdir(dir_path: str) -> None:
     """
     if is_master:
         os.makedirs(dir_path, exist_ok=True)
-
-
-def rmdir(dir_path: str) -> None:
-    """
-    Remove a directory if it exists.
-    """
-    if is_master and os.path.exists(dir_path):
-        os.remove(dir_path)
 
 
 def setup_main_folders(gnrs_info: dict) -> None:

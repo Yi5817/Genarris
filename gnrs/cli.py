@@ -14,22 +14,43 @@ __group__ = "https://www.noamarom.com/"
 import argparse
 import logging
 import sys
+import time
 import traceback
 import warnings
+from importlib.resources import files
 
-from mpi4py import MPI
+from gnrs import __version__
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=RuntimeWarning)
+
+
+def print_example(name: str) -> None:
+    """
+    Print a template config shipped with the package.
+
+    Args:
+        name: Template name, the stem of a file in ``gnrs/parser/examples``.
+    """
+    examples = files("gnrs.parser") / "examples"
+    names = sorted(
+        p.name.removesuffix(".conf")
+        for p in examples.iterdir()
+        if p.name.endswith(".conf")
+    )
+    if name not in names:
+        sys.exit(f"ERROR: {name} is not an example. Examples: {', '.join(names)}")
+    print((examples / f"{name}.conf").read_text(), end="")
 
 
 def main():
     """
     Main CLI for Genarris workflow.
     """
-    parser = argparse.ArgumentParser(description="Genarris3.0")
+    parser = argparse.ArgumentParser(description="Genarris")
+    parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(
-        "-c", "--config", required=True, type=str, help="Path to the configuration file"
+        "-c", "--config", type=str, help="Path to the configuration file"
     )
     parser.add_argument("-d", "--seed", type=int, help="Random seed", default=42)
     mode = parser.add_mutually_exclusive_group()
@@ -45,35 +66,89 @@ def main():
         help="Start over in a directory that contains a previous run, "
         "discarding its progress",
     )
+    parser.add_argument(
+        "--until",
+        metavar="TASK",
+        help="Stop after this task of [workflow] tasks; resume later with --restart",
+    )
+    parser.add_argument(
+        "--from",
+        dest="from_task",
+        metavar="TASK",
+        help="With --restart: rerun from this task on, discarding its results "
+        "and those of every later task",
+    )
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="SECTION.KEY=VALUE",
+        help="Override a config setting (e.g. master.z=4); repeatable, "
+        "kept by --restart",
+    )
+    parser.add_argument(
+        "--status",
+        nargs="?",
+        const="",
+        metavar="TASK",
+        help="Print the task list with the completion state of each task and exit; "
+        "with TASK, exit 0 if it completed, else 1. Needs no MPI",
+    )
+    parser.add_argument(
+        "--example",
+        metavar="NAME",
+        help="Print a template config and exit (e.g. crystal)",
+    )
     args = parser.parse_args()
+    if not 0 <= args.seed < 2**31:
+        parser.error("--seed must be between 0 and 2**31 - 1")
+    if args.from_task and not args.restart:
+        parser.error("--from needs --restart")
+    if args.example:
+        print_example(args.example)
+        return
+    if args.config is None:
+        sys.exit("ERROR: -c/--config is required")
+    if args.status is not None:
+        from gnrs.status import print_status
 
-    from gnrs.core.registry import UnknownTaskError
+        try:
+            sys.exit(print_status(args.config, args.status))
+        except Exception as exc:
+            sys.exit(f"ERROR: {exc}")
+
+    from mpi4py import MPI
+
+    from gnrs.core.registry import UnknownTaskError, WorkflowError
     from gnrs.core.restart import RestartError
 
     comm = MPI.COMM_WORLD
-    logger = logging.getLogger("genarris")
+    rank = comm.Get_rank()
+    logger = logging.getLogger(__name__)
     aborted = False
     try:
         # Initialize and run Genarris
-        import gnrs.output as gout
         from gnrs.workflow import Genarris
 
         gnrs_workflow = Genarris(args)
         gnrs_workflow.run()
-        gout.emit("All tasks completed successfully.\nHave a nice day! :-)")
     except KeyboardInterrupt:
         logger.warning("Genarris interrupted by user")
+        if rank == 0:
+            print("\nInterrupted by user.", file=sys.stderr, flush=True)
         aborted = True
         comm.Abort(130)
-    except (RestartError, UnknownTaskError) as exc:
+    except (RestartError, UnknownTaskError, WorkflowError) as exc:
         logger.error(f"Cannot run: {exc}")
-        gout.emit(f"\nERROR: {exc}")
+        if rank == 0:
+            print(f"\nERROR: {exc}", file=sys.stderr, flush=True)
         sys.exit(1)  # after the finally block finalizes MPI
     except Exception as exc:
         logger.exception("Genarris exiting due to error")
-        # Every rank reports its own failure; gout.emit prints on rank 0 only
+        if rank > 0:
+            time.sleep(1 + 0.01 * rank)
         print(
-            f"\nERROR: Genarris rank {comm.Get_rank()} failed with "
+            f"\nERROR: Genarris rank {rank} failed with "
             f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}",
             file=sys.stderr,
             flush=True,

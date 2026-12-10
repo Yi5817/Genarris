@@ -18,3 +18,10 @@ gnrs.deduplication.dedup
 .. automodule:: gnrs.deduplication.dedup
    :members:
    :show-inheritance:
+
+gnrs.deduplication.matchers
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: gnrs.deduplication.matchers
+   :members:
+   :show-inheritance:

@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/Yi5817/Genarris/releases"><img src="https://img.shields.io/github/v/release/Yi5817/Genarris?filter=gnrs-*&display_name=release&label=version&color=green" alt="Version"></a>
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+"></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+"></a>
   <a href="https://github.com/Yi5817/Genarris/actions/workflows/lint.yml"><img src="https://github.com/Yi5817/Genarris/actions/workflows/lint.yml/badge.svg" alt="Code Style"></a>
   <a href="https://yi5817.github.io/Genarris/"><img src="https://github.com/Yi5817/Genarris/actions/workflows/docs.yml/badge.svg" alt="Documentation"></a>
   <a href="https://doi.org/10.1021/acs.jctc.5c01080"><img src="https://img.shields.io/badge/DOI-10.1021%2Facs.jctc.5c01080-blue" alt="DOI"></a>
@@ -33,13 +33,20 @@ python3 -m venv gnrs_env
 source gnrs_env/bin/activate
 ```
 
+Or with [uv](https://docs.astral.sh/uv/)
+
+```bash
+uv venv --seed --python 3.11 gnrs_env
+source gnrs_env/bin/activate
+```
+
 ### Install Build Dependencies
 
 Install build dependencies, PyTorch, and `mpi4py` with the correct MPI compiler **before** installing the package:
 
 ```bash
-pip install "setuptools>=61.0" "setuptools-scm>=8" wheel "swig>=4.1,<4.3" Cython "numpy>=2.0,<2.3"
-pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu129
+pip install "setuptools>=61.0" "setuptools-scm>=8" wheel "swig>=4.1,<4.5" "numpy>=2.0,<2.5"
+pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu130
 MPICC=$(which mpicc) pip install mpi4py --no-binary mpi4py
 ```
 
@@ -68,12 +75,12 @@ Genarris supports various energy calculators through the [ASE Calculator](https:
 
 | Calculator | Type | Install |
 |------------|------|---------|
-| [UMA](https://github.com/facebookresearch/fairchem) | MLIP | `pip install -e .[uma]` |
+| [UMA](https://github.com/facebookresearch/fairchem) | MLIP | `pip install -e .[fairchem]` |
 | [MACE-OFF](https://github.com/ACEsuit/mace) | MLIP | `pip install -e .[mace]` |
 | [AIMNet2](https://github.com/isayevlab/aimnetcentral) | MLIP | `pip install git+https://github.com/isayevlab/aimnetcentral.git` |
 | [DFTB+](https://dftbplus.org/) | Semi-Empirical | — |
 | [FHI-aims](https://fhi-aims.org/) | DFT | — |
-| [VASP](https://www.vasp.at/) | DFT | — |
+| [VASP](https://www.vasp.at/) | DFT | `pip install -e .[vasp]` for the shipped input sets |
 
 > :warning: To access gated UMA models, you need to get a HuggingFace account and request access to the [UMA model repository](https://huggingface.co/facebook/UMA).
 
@@ -97,7 +104,7 @@ Genarris uses a [configuration file](https://docs.python.org/3/library/configpar
 
 1. **Create a configuration file** `ui.conf`
 
-   Here's an example with key parameters for `generation` and `symm_rigid_press` steps:
+   Here's an example with key parameters for `crystal_generation` and `symm_rigid_press` steps:
 
    ```ini
    [master]
@@ -107,18 +114,17 @@ Genarris uses a [configuration file](https://docs.python.org/3/library/configpar
    log_level                   = info
 
    [workflow]
-   tasks                       = ['generation', 'symm_rigid_press']
+   tasks                       = ['crystal_generation', 'symm_rigid_press']
 
-   [generation]
+   [crystal_generation]
    num_structures_per_spg      = 4000
    sr                          = 0.95
    max_attempts_per_spg        = 100000000
-   tol                         = 0.01
+   tol                         = 0.1
    ucv_mean                    = predict
    ucv_mult                    = 1.5
    max_attempts_per_volume     = 10000000
    spg_distribution_type       = standard
-   generation_type             = crystal
    natural_cutoff_mult         = 1.2
 
    [symm_rigid_press]
@@ -128,10 +134,6 @@ Genarris uses a [configuration file](https://docs.python.org/3/library/configpar
    natural_cutoff_mult          = 1.2
    debug_flag                   = False
    maxiter                      = 5000
-
-   [experimental_structure]
-   # path to the experimental structure file if known
-   path = ""
    ```
 2. **Prepare your input molecule geometry file** (any format supported by [`ase.io.read()`](https://docs.ase-lib.org/ase/io/io.html#ase.io.read))
 3. **Run Genarris with MPI parallelization**:
@@ -144,6 +146,32 @@ Genarris uses a [configuration file](https://docs.python.org/3/library/configpar
    ```bash
    mpirun -np 8 gnrs --config ui.conf
    ```
+
+> [!NOTE]
+> `crystal_generation` was named `generation` in Genarris 3.x. Config files that use `generation` and `[generation]` still work.
+
+### Multi-Component Crystals: Asymmetric Units
+
+For co-crystals, salts and solvates, the `asu_generation` task builds random asymmetric units (ASUs): small clusters of the molecules that are in contact but do not overlap.
+
+1. **Prepare one geometry file per molecule.**
+2. **Create a configuration file.** `stoichiometry` gives the copies of each molecule per ASU, in the order of `molecule_path`:
+
+   ```ini
+   [master]
+   name                        = cocrystal
+   molecule_path               = ["molecule_a.xyz", "molecule_b.xyz"]
+
+   [workflow]
+   tasks                       = ['asu_generation']
+
+   [asu_generation]
+   stoichiometry               = [1, 1]
+   num_asus                    = 15000
+   ```
+3. **Run Genarris** as above. The ASUs are written to `structures/asu_generation/structures.json`.
+
+See the [ASU generation reference](https://yi5817.github.io/Genarris/config/asu_generation.html) for all options, and for crystal generation from the ASUs.
 
 ## Citation
 
@@ -163,6 +191,20 @@ If you use Genarris, please cite:
   pages     = {11318--11332},
   year      = {2025},
   publisher = {ACS Publications}
+}
+```
+
+> Chen, X., Yang, Y., Huang, J., Wu, X., & Marom, N.
+> Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0.
+> *ChemRxiv* (2026). https://doi.org/10.26434/chemrxiv.15005842/v1
+
+```bibtex
+@article{genarrisv4,
+  title   = {Structure Prediction of Multi-Component Molecular Crystals with Genarris 4.0},
+  author  = {Chen, Xuyan and Yang, Yi and Huang, Jiayi and Wu, Xinyu and Marom, Noa},
+  journal = {ChemRxiv},
+  year    = {2026},
+  doi     = {10.26434/chemrxiv.15005842/v1}
 }
 ```
 

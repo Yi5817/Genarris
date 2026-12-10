@@ -23,15 +23,9 @@ class _Energy(EnergyCalculatorABC):
         super().__init__(MPI.COMM_WORLD, settings or {}, "maceoff")
         self.computed: list[Atoms] = []
 
-    def initialize(self) -> None:
-        pass
-
     def compute(self, xtal: Atoms) -> None:
         xtal.info[self.energy_name] = -1.0
         self.computed.append(xtal)
-
-    def finalize(self) -> None:
-        pass
 
 
 class _Optimizer(GeometryOptimizerABC):
@@ -94,3 +88,42 @@ def test_failed_optimizations_are_dropped_from_the_pool() -> None:
     pool = _pool(2)
     _Failing().run_batch(pool, done={"s0"})
     assert list(pool) == ["s0"]
+
+
+def test_failed_optimizations_are_counted(capsys: pytest.CaptureFixture) -> None:
+    class _Failing(_Optimizer):
+        def optimize(self, xtal: Atoms) -> None:
+            if xtal.info.get("bad"):
+                raise RuntimeError("no convergence")
+
+    pool = _pool(3)
+    pool["s1"].info["bad"] = True
+    reported = []
+    _Failing().run_batch(pool, lambda name, xtal: reported.append(name))
+    assert list(pool) == ["s0", "s2"]
+    assert reported == ["s0", "s2"]
+    assert "1 structure(s) failed optimization" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("serial", [False, True])
+def test_failed_and_non_finite_energies_are_dropped(
+    serial: bool, capsys: pytest.CaptureFixture
+) -> None:
+    class _Flaky(_Energy):
+        def compute(self, xtal: Atoms) -> None:
+            if xtal.info.get("raise"):
+                raise RuntimeError("calculator crashed")
+            xtal.info[self.energy_name] = xtal.info.get("value", -1.0)
+
+    pool = _pool(4)
+    pool["s1"].info["raise"] = True
+    pool["s2"].info["value"] = float("nan")
+    calc = _Flaky({"dft_mode": "serial"} if serial else None)
+    reported = []
+
+    calc.run_batch(pool, lambda name, xtal: reported.append(name))
+
+    assert list(pool) == ["s0", "s3"]
+    assert reported == ["s0", "s3"]
+    assert pool["s0"].info["maceoff"] == pool["s3"].info["maceoff"] == -1.0
+    assert "2 structure(s) failed the maceoff energy" in capsys.readouterr().out

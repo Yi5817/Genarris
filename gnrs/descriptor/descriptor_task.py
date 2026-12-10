@@ -14,19 +14,22 @@ __group__ = "https://www.noamarom.com/"
 import importlib
 import logging
 import os
+import zlib
 
 import numpy as np
 from mpi4py import MPI
 from sklearn.decomposition import PCA
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
-from gnrs.parallel.io import write_parallel
 
-AVAILABLE_DESCRIPTORS = ["ACSF"]
-logger = logging.getLogger("DescriptorTask")
+logger = logging.getLogger(__name__)
+
+# Largest sample the PCA model is fitted on
+PCA_MAX_SAMPLES = 50_000
 
 
 class DescriptorEvaluationTask(TaskABC):
@@ -54,19 +57,9 @@ class DescriptorEvaluationTask(TaskABC):
         super().__init__(comm, config, gnrs_info, instance_id=instance_id)
         self.desc_name = descriptor.lower()
         self.task_name = self.desc_name
-        self.desc_file = f"gnrs.descriptor.{self.desc_name}"
-        self.desc_class = f"{descriptor.upper()}Descriptor"
-        self.explain_variance: float | None = None
-        self.desc = None
-
-        # Check if the descriptor is implemented
-        try:
-            desc_module = importlib.import_module(self.desc_file)
-            self.desc = getattr(desc_module, self.desc_class)
-        except (ImportError, AttributeError) as e:
-            logger.error(f"Unable to find requested descriptor: {e!s}")
-            logger.error(f"Available descriptors: {AVAILABLE_DESCRIPTORS}")
-            raise
+        # The registry has checked the name
+        desc_module = importlib.import_module(f"gnrs.descriptor.{self.desc_name}")
+        self.desc = getattr(desc_module, f"{self.desc_name.upper()}Descriptor")
 
     def initialize(self) -> None:
         """
@@ -85,23 +78,8 @@ class DescriptorEvaluationTask(TaskABC):
             Task settings dictionary
         """
         task_set = {"molecule_path": self.gnrs_info["molecule_path"]}
-        task_set.update(self._merge_config(self.task_name, self._active_instance_id))
+        task_set.update(self.settings(self.task_name))
         return task_set
-
-    def print_settings(self, task_set: dict) -> None:
-        """
-        Print task settings in a formatted table.
-
-        Args:
-            task_set: Task settings dictionary
-        """
-        super().print_settings(task_set)
-
-    def create_folders(self) -> None:
-        """
-        Create folders needed for the task.
-        """
-        super().create_folders()
 
     def perform_task(self, task_set: dict) -> None:
         """
@@ -127,28 +105,30 @@ class DescriptorEvaluationTask(TaskABC):
 
         desc = self.desc(self.comm, task_set)
 
+        failed = []
         for _id, xtal in self.structs.items():
             try:
                 desc.run(xtal)
             except MemoryError:
+                logger.warning(f"Descriptor evaluation ran out of memory for {_id}")
                 if self.debug_mode:
                     xtal.write(f"{_id}.in", parallel=False)
-                    logger.debug(f"{_id} got MemoryError on Rank {self.rank}")
-                self.structs.pop(_id)
+                failed.append(_id)
+        for _id in failed:
+            del self.structs[_id]
+        n_failed = self.comm.allreduce(len(failed))
+        if n_failed:
+            gout.warning(
+                f"{n_failed} structure(s) ran out of memory in the descriptor "
+                "evaluation and were removed. Genarris.log lists them."
+            )
 
         # Perform PCA compression if requested
         if self.pca:
-            self._standardize()
             self._pca_compression()
             self._clean_full_descriptor()
             gout.emit("Completed PCA compression.")
             gout.emit("")
-
-    def collect_results(self) -> None:
-        """
-        Collect and save the results of the task.
-        """
-        write_parallel(self.struct_path, self.structs)
 
     def analyze(self) -> None:
         """
@@ -164,46 +144,40 @@ class DescriptorEvaluationTask(TaskABC):
 
     def _pca_compression(self) -> None:
         """
-        Perform PCA compression on the descriptor.
+        Standardize the descriptor and compress it with PCA. Rank 0 fits the
+        model on the descriptors of at most about ``PCA_MAX_SAMPLES``
+        structures, so its memory does not grow with the pool; every rank
+        applies the model. Collective.
         """
         logger.info("Performing PCA compression")
-        local_features = np.array(
-            [xtal.info[self.task_name][0, :] for xtal in self.structs.values()]
-        )
+        n_structs = self.comm.allreduce(len(self.structs))
+        # The name decides the sample: the same for any number of ranks
+        limit = PCA_MAX_SAMPLES / max(n_structs, 1) * 2**32
+        local = [
+            xtal.info[self.task_name][0]
+            for name, xtal in self.structs.items()
+            if zlib.crc32(name.encode()) < limit
+        ]
+        gathered = self.comm.gather(local, root=0)
 
-        all_features = self.comm.gather(local_features, root=0)
-
+        model = None
         if self.is_master:
-            features = np.vstack(
-                [
-                    feat
-                    for sublist in all_features
-                    if sublist is not None
-                    for feat in sublist
-                ]
-            )
-
+            features = np.array([row for part in gathered for row in part])
             n_samples, n_features = features.shape
             logger.info(f"PCA input: {n_samples} samples with {n_features} features")
-
             pca = PCA(
-                n_components=self.n_components,
-                whiten=True,
-                random_state=gp.base_seed,
+                n_components=self.n_components, whiten=True, random_state=gp.base_seed
             )
-            pca.fit(features)
+            model = make_pipeline(StandardScaler(), pca).fit(features)
             explained_var = np.sum(pca.explained_variance_ratio_)
             logger.info(
-                f"PCA compression: {pca.n_components_} components explain {explained_var:.4f} of variance"
+                f"PCA compression: {pca.n_components_} components explain "
+                f"{explained_var:.4f} of variance"
             )
-        else:
-            pca = None
-
-        pca = self.comm.bcast(pca, root=0)
+        model = self.comm.bcast(model, root=0)
 
         for xtal in self.structs.values():
-            feature = xtal.info[self.task_name]
-            compressed = pca.transform(feature.reshape(1, -1))
+            compressed = model.transform(xtal.info[self.task_name])
             xtal.info[f"{self.task_name}_pca"] = compressed
 
     def _clean_full_descriptor(self) -> None:
@@ -212,45 +186,3 @@ class DescriptorEvaluationTask(TaskABC):
         """
         for xtal in self.structs.values():
             del xtal.info[self.task_name]
-
-    def _standardize(self) -> None:
-        """
-        Standardize the descriptor using StandardScaler.
-
-        Args:
-            name: Name of the descriptor to standardize
-        """
-        local_features = np.array(
-            [x.info[self.task_name][0, :] for x in self.structs.values()]
-        )
-        fp = np.memmap(
-            f"features_{self.rank}.dat",
-            dtype="float32",
-            mode="w+",
-            shape=local_features.shape,
-        )
-        fp[:] = local_features[:]
-        fp.flush()
-
-        all_features = self.comm.gather(fp, root=0)
-
-        if self.is_master:
-            scaler = StandardScaler()
-            features = np.vstack(
-                [
-                    feat
-                    for sublist in all_features
-                    if sublist is not None
-                    for feat in sublist
-                ]
-            )
-            scaler.fit(features)
-        else:
-            scaler = None
-
-        scaler = self.comm.bcast(scaler, root=0)
-
-        for xtal in self.structs.values():
-            feature = xtal.info[self.task_name]
-            scaled = scaler.transform(feature.reshape(1, -1))
-            xtal.info[self.task_name] = scaled

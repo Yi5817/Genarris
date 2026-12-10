@@ -20,6 +20,7 @@ auto-generated from source code docstrings.
    gnrs.energy
    gnrs.descriptor
    gnrs.cluster
+   gnrs.selection
    gnrs.deduplication
    gnrs.gnrsutil
    gnrs.parallel

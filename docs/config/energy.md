@@ -17,6 +17,16 @@ model_size  = large
 `model_size` : `str` | default = `large`.
 : Model size (`small`, `medium`, `large`).
 
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`dft_mode` : `str` | default = `parallel`.
+: `parallel`: every rank evaluates its own structures. `serial`: rank 0
+  evaluates all of them.
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with extra calculator settings.
+
 ---
 
 ## `uma`
@@ -36,6 +46,16 @@ task_name   = omc
 `task_name` : `str` | default = `omc`.
 : The task specifies the level of theory/DFT calculations to emulate. See [fairchem docs](https://fair-chem.github.io/quickstart/#available-tasks).
 
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`dft_mode` : `str` | default = `parallel`.
+: `parallel`: every rank evaluates its own structures. `serial`: rank 0
+  evaluates all of them.
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with extra calculator settings.
+
 ---
 
 ## `aimnet`
@@ -50,6 +70,16 @@ model = aimnet2
 
 `model` : `str` | default = `aimnet2`.
 : AIMNet2 model name or model path.
+
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`dft_mode` : `str` | default = `parallel`.
+: `parallel`: every rank evaluates its own structures. `serial`: rank 0
+  evaluates all of them.
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with extra calculator settings.
 
 ---
 
@@ -163,9 +193,27 @@ use_slurm             = False
 `species_dir` : `str`.
 : Path to the FHI-aims `species_defaults` directory.
 
-`energy_settings_path` : `str`.
+`xc` : `str` | default = `None`.
+: Functional with shipped `control.in` settings: `pbe`. The file is
+  `gnrs/energy/presets/aims/xc/pbe.yaml`.
+
+`dispersion` : `str` | default = `None`.
+: Dispersion correction added to the settings: `d3` (D3 with zero damping)
+  or `mbd` (many-body dispersion). The files are in
+  `gnrs/energy/presets/aims/dispersion/`.
+
+`k_length` : `int` | default = `25`.
+: Sets the k grid of each crystal: `ceil(k_length / a)` points along a lattice
+  vector of length `a` in Angstrom. Use `25` with light and `30` with tight
+  species defaults. It has no effect when the settings contain `k_grid`.
+  `bfgs_aims` and `lbfgs_aims` set the grid the same way, from the cell
+  before the relaxation.
+
+`energy_settings_path` : `str` | default = `None`.
 : Path to a JSON file with FHI-aims settings
   (passed to [`ase.calculators.aims.Aims`](https://docs.ase-lib.org/ase/calculators/FHI-aims.html)).
+  Its keys override the shipped settings of `xc` and `dispersion`. Give
+  `xc`, this file, or both.
 
 :::{dropdown} Example `aims_settings.json`
 :icon: file-code
@@ -219,29 +267,125 @@ use_slurm             = False
   SLURM node list and pin each rank to a specific host. Ignored when
   `mpi_launcher` is `srun` or `none`, or when `dft_mode` is `serial`.
 
+`submit` : `bool` | default = `False`.
+: Submit the calculations as SLURM jobs instead of running them inside the
+  Genarris job. See [Submitted jobs](#submitted-jobs).
+
+---
+
+## Submitted jobs
+
+With `submit = True` in `[aims]` or `[vasp]`, and always for `native_aims` and
+`native_vasp`, Genarris does not
+run the DFT code itself. It writes the input files of every structure to
+`tmp/<task>/<structure>/`, submits one SLURM job per
+structure, or one job array with `[slurm] job_array = True` (through [submitit](https://github.com/facebookincubator/submitit)),
+prints the first job id and stops. Run `gnrs` again with `--restart` when the jobs
+have ended: it reads the results and continues with the next task. If some
+jobs still run, it reports how many and stops again. A structure whose job
+failed is removed from the pool with a warning.
+
+Each job runs `mpi_launcher -np num_cores command` in the folder of its
+structure. The job scripts and logs are in `tmp/<task>/slurm/`. If no job
+gave a result (e.g. a wrong `command`), the next `--restart` submits the jobs
+again.
+
+```ini
+[aims]
+command        = /path/to/aims.x
+species_dir    = /path/to/species_defaults/defaults_2020/light
+xc             = pbe
+dispersion     = mbd
+num_cores      = 64
+submit         = True
+
+[slurm]
+partition      = compute
+nodes          = 1
+tasks_per_node = 64
+time           = 2-00:00:00
+setup          = ["module load intel", "module load intelmpi", "ulimit -s unlimited"]
+```
+
+`partition` : `str` | default = `None`.
+: SLURM partition. `None` uses the default partition of the cluster.
+
+`nodes` : `int` | default = `1`.
+: Nodes of each job.
+
+`tasks_per_node` : `int` | default = `None`.
+: MPI tasks per node of each job. Set it to match `num_cores`.
+
+`time` : `str`.
+: Wall time limit of each job, in a format `sbatch --time` accepts
+  (e.g. `2-00:00:00`, or minutes as `120`). Required when a task submits jobs.
+
+`setup` : `list[str]` | default = `None`.
+: Shell lines that run in the job before the DFT command, e.g.
+  `module load` lines.
+
+`job_array` : `bool` | default = `False`.
+: `False` submits one job per structure, with one `sbatch` call each. `True`
+  submits all structures as one job array with one `sbatch` call. The cluster
+  limits the size of a job array (`MaxArraySize`) and the number of submitted
+  jobs per user.
+
+`max_running` : `int` | default = `None`.
+: With `job_array = True`: largest number of array jobs that run at the same
+  time. `None` uses the submitit default of 256.
+
+Other keys in `[slurm]` go to `sbatch` through submitit, e.g. `account`,
+`qos`, `mem`, `constraint`.
+
 ---
 
 ## `vasp`
 
-[VASP](https://www.vasp.at/) plane-wave DFT via the ASE calculator.
+[VASP](https://www.vasp.at/) plane-wave DFT. There are two ways to write the
+inputs:
+
+- With `xc`: the [atomate2](https://materialsproject.github.io/atomate2/)
+  input sets write INCAR, KPOINTS, POSCAR and POTCAR from the shipped INCAR
+  tags (the OMC25 settings). Install atomate2 with `pip install -e .[vasp]`
+  and set `PMG_VASP_PSP_DIR` to the POTCAR folder
+  (see the [pymatgen POTCAR setup](https://pymatgen.org/installation.html#potcar-setup)).
+  `submit = True` and `native_vasp` need this way.
+- Without `xc` (3.x): the ASE calculator writes the inputs from
+  `energy_settings_path`. `bfgs_vasp` and `lbfgs_vasp` need this way.
 
 ```ini
 [vasp]
 command               = /path/to/vasp_std
-energy_settings_path  = ./vasp_settings.json
-num_cores             = 128
+xc                    = pbe
+dispersion            = d3
+num_cores             = 64
 mpi_launcher          = mpirun
-dft_mode              = parallel
-use_slurm             = False
+submit                = True
 ```
 
 `command` : `str`.
 : Path to the VASP binary. Do **not** include `mpirun`/`srun` here;
   the MPI launcher is controlled by `mpi_launcher`.
 
-`energy_settings_path` : `str`.
-: Path to a JSON file with VASP settings
-  (passed to [`ase.calculators.vasp.Vasp`](https://docs.ase-lib.org/ase/calculators/vasp.html#id2)).
+`xc` : `str` | default = `None`.
+: Functional with shipped INCAR tags: `pbe`. The file is
+  `gnrs/energy/presets/vasp/xc/pbe.yaml`.
+
+`dispersion` : `str` | default = `None`.
+: Dispersion correction added to the tags: `d3` (D3 with zero damping,
+  `IVDW = 11`). Used with `xc`.
+
+`potcar_functional` : `str` | default = `PBE_54_W_HASH`.
+: POTCAR set, a name pymatgen knows (e.g. `PBE_54`). Used with `xc`.
+
+`submit` : `bool` | default = `False`.
+: Submit the calculations as SLURM jobs instead of running them inside the
+  Genarris job. See [Submitted jobs](#submitted-jobs).
+
+`energy_settings_path` : `str` | default = `None`.
+: Path to a JSON file with VASP settings. With `xc`: INCAR tags that
+  override the shipped ones (e.g. `{"ENCUT": 600}`). Without `xc`: keywords of
+  [`ase.calculators.vasp.Vasp`](https://docs.ase-lib.org/ase/calculators/vasp.html#id2).
 
 `num_cores` : `int`.
 : CPU cores per DFT process. Required when `mpi_launcher` is not `none`.
@@ -281,6 +425,9 @@ energy_settings_path  = ./dftb_settings.json
 `energy_settings_path` : `str`.
 : Path to a JSON file with DFTB+ settings
   (passed to [`ase.calculators.dftb.Dftb`](https://docs.ase-lib.org/ase/calculators/dftb.html#dftb-calculator-class)).
+
+`dft_mode` : `str` | default = `parallel`.
+: DFT execution mode (`serial` or `parallel`). See the `aims` section above.
 
 :::{dropdown} Example `dftb_settings.json`
 :icon: file-code

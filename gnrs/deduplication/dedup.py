@@ -1,9 +1,11 @@
 """
-Duplicate structure removal using pymatgen StructureMatcher.
+Duplicate structure removal with a similarity check from ``matchers``.
 
-Structures are grouped by space group for computational efficiency,
-then within each space group a reference structure is broadcast to all MPI ranks
-and compared against the remaining candidates in parallel.
+Structures are grouped (by space group, and by parent ASU with
+``group_by_asu``) for computational efficiency, then within each group a
+reference structure is broadcast to all MPI ranks and compared against the
+remaining candidates in parallel. The structures stay on their ranks; rank 0
+holds only the name, group and energy of each.
 
 This source code is licensed under the BSD-3-Clause license found in the
 LICENSE file in the root directory of this source tree.
@@ -16,152 +18,133 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import logging
-import random
 from collections import defaultdict
+from itertools import chain
 
 from ase.atoms import Atoms
-from pymatgen.analysis.structure_matcher import StructureMatcher
-from pymatgen.io.ase import AseAtomsAdaptor
 
+import gnrs.output as gout
 import gnrs.parallel as gp
+from gnrs.deduplication.matchers import Matcher
+from gnrs.parallel.structs import DistributedStructs
 
-logger = logging.getLogger("dedup")
-
-
-def group_by_spg(structs: dict[str, Atoms]) -> dict[int, dict[str, Atoms]]:
-    """
-    Group structures by space group.
-
-    Args:
-        structs: {name: Atoms}.
-
-    Returns:
-        {spg: {name: Atoms, ...}}.
-    """
-    groups: dict[int, dict[str, Atoms]] = defaultdict(dict)
-    for name, xtal in structs.items():
-        spg = xtal.info.get("spg")
-        groups[spg][name] = xtal
-    return groups
+logger = logging.getLogger(__name__)
 
 
-def _select(candidates: dict[str, Atoms], energy_key: str | None) -> str:
+def _select(candidates: dict[str, float | None], energy_key: str | None) -> str:
     """
     Select one structure from a set of duplicates.
 
-    If energy_key is provided, the lowest-energy structure is chosen.
-    Otherwise a random one is chosen.
+    If energy_key is provided and every candidate has an energy, the
+    lowest-energy structure is chosen. Otherwise, and for equal energies, the
+    first one by name is chosen.
 
     Args:
-        candidates: {name: Atoms} duplicates.
+        candidates: {name: energy or None} duplicates.
         energy_key: Key in Atoms.info for energy, or None.
 
     Returns:
         Name of the chosen structure.
     """
-    if energy_key is not None:
-        energies = []
-        for name, xtal in candidates.items():
-            e = xtal.info.get(energy_key)
-            if e is not None:
-                energies.append((name, float(e)))
-        if len(energies) == len(candidates):
-            return min(energies, key=lambda x: x[1])[0]
-
-    return random.choice(sorted(candidates.keys()))
+    if energy_key is not None and None not in candidates.values():
+        return min(candidates, key=lambda name: (float(candidates[name]), name))
+    return min(candidates)
 
 
-def _scatter_structs(pool: dict[str, Atoms]) -> dict[str, Atoms]:
+def _not_none(a: Atoms | None, b: Atoms | None) -> Atoms | None:
     """
-    Master scatters a dict of structures evenly across ranks.
+    Reduction that returns the structure of the one rank that has it.
     """
-    scatter_list = None
-    if gp.is_master:
-        items = list(pool.items())
-        n = len(items)
-        per_rank = n // gp.size
-        remainder = n % gp.size
-        scatter_list = []
-        start = 0
-        for r in range(gp.size):
-            chunk = per_rank + (1 if r < remainder else 0)
-            scatter_list.append(dict(items[start : start + chunk]))
-            start += chunk
-    return gp.comm.scatter(scatter_list, root=0)
+    return b if a is None else a
 
 
-def dedup_group(
-    pool: dict[str, Atoms],
-    matcher: StructureMatcher,
-    spg: int | None,
+def dedup(
+    structs: dict[str, Atoms],
+    matcher: Matcher,
+    keys: list[str],
     energy_key: str | None,
 ) -> dict[str, Atoms]:
     """
-    Remove duplicates from a space group in parallel.
+    Remove duplicates from the pool in parallel. Collective.
 
-    1. Master picks one candidate from the pool and broadcasts its
-        pymatgen Structure to all ranks.
-    2. The remaining structures are scattered across ranks; each rank
-        tests matcher.fit(candidate, local_struct) in parallel.
-    3. Match results are gathered. Master collects the duplicate
-        cluster, selects the best structure, and removes
-        duplicates from the pool until the pool is empty.
+    1. Rank 0 gathers the name, group and energy of every structure. The
+        structures are dealt over the ranks, so every group is on all ranks.
+    2. Per group, each rank converts its share with matcher.prepare.
+    3. Master picks the first structure left in the group; the rank that
+        has it shares it, and each rank tests matcher.match(reference,
+        local_struct) in parallel.
+    4. Match results are gathered. Master selects the best structure of the
+        duplicate cluster and removes the cluster from the group, until the
+        group is empty. The ranks then drop the duplicates of the group.
 
     Args:
-        pool: {name: Atoms} — all structures in this space group
-            (only meaningful on master; ignored on workers).
-        matcher: Configured StructureMatcher instance.
-        spg: Space group.
+        structs: {name: Atoms} of this rank.
+        matcher: The similarity check.
+        keys: Keys in ``info`` to group by, e.g. ["asu", "spg"]. Without
+            keys the whole pool is one group.
         energy_key: Key in Atoms.info for energy, or None.
 
     Returns:
-        {name: Atoms} — unique structures in the space group.
+        {name: Atoms} — unique structures of this rank, balanced over ranks.
     """
-    kept = {}
 
-    while True:
-        n_rem = len(pool) if gp.is_master else 0
-        n_rem = gp.comm.bcast(n_rem, root=0)
-        if n_rem == 0:
-            break
+    def group_of(xtal: Atoms) -> tuple:
+        return tuple(xtal.info.get(key) for key in keys)
 
-        if gp.is_master:
-            ref_name = next(iter(pool))
-            ref_xtal = pool.pop(ref_name)
-            pmg_ref = AseAtomsAdaptor.get_structure(ref_xtal)
-        else:
-            ref_name = None
-            ref_xtal = None
-            pmg_ref = None
+    local = {n: (group_of(x), x.info.get(energy_key)) for n, x in structs.items()}
+    gathered = gp.comm.gather(local, root=0)
 
-        ref_name = gp.comm.bcast(ref_name, root=0)
-        ref_xtal = gp.comm.bcast(ref_xtal, root=0)
-        pmg_ref = gp.comm.bcast(pmg_ref, root=0)
+    # {group: {name: energy}} in pool order; filled on rank 0 only
+    groups: dict[tuple, dict[str, float | None]] = defaultdict(dict)
+    group_keys = None
+    if gp.is_master:
+        for name, (group, energy) in chain.from_iterable(map(dict.items, gathered)):
+            groups[group][name] = energy
+        del gathered
+        group_keys = sorted(groups)
+        gout.emit(
+            f"Deduplicating {sum(map(len, groups.values()))} structures in "
+            f"{len(group_keys)} groups by {keys}"
+        )
+    group_keys = gp.comm.bcast(group_keys, root=0)
 
-        local_chunk = _scatter_structs(pool if gp.is_master else {})
+    pool = DistributedStructs(structs)
+    pool.redistribute()
+    structs = pool.structs
+    members = defaultdict(list)
+    for name, xtal in structs.items():
+        members[group_of(xtal)].append(name)
 
-        local_matches = []
-        for name, xtal in local_chunk.items():
-            pmg_xtal = AseAtomsAdaptor.get_structure(xtal)
-            if matcher.fit(pmg_ref, pmg_xtal):
-                local_matches.append(name)
+    for group in group_keys:
+        left = groups.pop(group, {})
+        local = {name: matcher.prepare(structs[name]) for name in members[group]}
+        kept = []
 
-        all_matches = gp.comm.gather(local_matches, root=0)
+        while True:
+            ref_name = gp.comm.bcast(next(iter(left), None), root=0)
+            if ref_name is None:
+                break
+            ref_xtal = gp.comm.allreduce(structs.get(ref_name), op=_not_none)
 
-        if gp.is_master:
-            match_names = set()
-            for sublist in all_matches:
-                match_names.update(sublist)
+            local.pop(ref_name, None)
+            target = matcher.prepare(ref_xtal)
+            local_matches = [
+                n for n, obj in local.items() if matcher.match(target, obj)
+            ]
+            for name in local_matches:
+                del local[name]
 
-            cluster = {ref_name: ref_xtal}
-            for mn in match_names:
-                cluster[mn] = pool.pop(mn)
+            all_matches = gp.comm.gather(local_matches, root=0)
 
-            best = _select(cluster, energy_key)
-            kept[best] = cluster[best]
+            if gp.is_master:
+                names = [ref_name, *chain.from_iterable(all_matches)]
+                kept.append(_select({n: left.pop(n) for n in names}, energy_key))
+                logger.debug(f"Group {group}: remaining pool: {len(left)}")
 
-            tag = f"SPG {spg}" if spg is not None else "ALL"
-            logger.debug(f"{tag}: remaining pool: {len(pool)}")
+        kept = set(gp.comm.bcast(kept, root=0))
+        for name in members[group]:
+            if name not in kept:
+                del structs[name]
 
-    kept = gp.comm.bcast(kept, root=0)
-    return kept
+    pool.redistribute()
+    return pool.structs

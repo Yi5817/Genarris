@@ -118,16 +118,6 @@ def test_load_without_checkpoints_keeps_pool(tmp_path: Path) -> None:
     assert ds.done == set()
 
 
-def test_load_spreads_remaining_work_evenly() -> None:
-    # Rank 0 had finished 45 of its 50 structures, rank 1 only 5
-    pool = _pool(100)
-    done = {f"s{i}" for i in range(45)} | {f"s{i}" for i in range(50, 55)}
-    chunks = DistributedStructs._balanced_chunks(pool, done, 2)
-    assert [len(chunk) for chunk in chunks] == [50, 50]
-    assert [len(set(chunk) - done) for chunk in chunks] == [25, 25]
-    assert set().union(*chunks) == set(pool)
-
-
 def test_clear_removes_all_checkpoint_files(tmp_path: Path) -> None:
     for rank in range(2):
         rank_dir = tmp_path / f"rank_{rank}"

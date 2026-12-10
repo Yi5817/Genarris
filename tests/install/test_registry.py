@@ -9,11 +9,13 @@ import sys
 
 import pytest
 
-from gnrs.core.registry import resolve_tasks
+from gnrs.core.registry import WorkflowError, resolve_tasks
 
 
 def test_core_task_names_resolve() -> None:
     names = [
+        "crystal_generation",
+        "asu_generation",
         "generation",
         "rigid_press",
         "symm_rigid_press",
@@ -44,16 +46,25 @@ def test_energy_tasks_resolve_without_optional_calculators() -> None:
     assert not calculators, f"calculator modules imported too early: {calculators}"
 
 
-def test_repeated_tasks_get_unique_ids() -> None:
-    specs = resolve_tasks(["generation", "dedup", "symm_rigid_press", "dedup"])
-    assert [spec.instance_id for spec in specs] == [
-        "generation",
-        "dedup_1",
-        "symm_rigid_press",
-        "dedup_2",
-    ]
-
-
 def test_unknown_task_is_rejected() -> None:
     with pytest.raises(ValueError, match="Unknown task"):
         resolve_tasks(["generation", "not_a_task"])
+
+
+def test_labels_resolve_and_unlabeled_entries_are_numbered() -> None:
+    specs = resolve_tasks(["generation", "dedup", "dedup@asu", "dedup", "uma@xtal"])
+    assert [spec.instance_id for spec in specs] == [
+        "generation",
+        "dedup_1",
+        "dedup@asu",
+        "dedup_2",
+        "uma@xtal",
+    ]
+    assert [spec.task_type for spec in specs][2:] == ["dedup", "dedup", "uma"]
+    assert specs[2].sections == ("dedup", "dedup@asu")
+    assert specs[4].sections == ("uma", "uma@xtal")
+
+
+def test_duplicate_label_is_rejected() -> None:
+    with pytest.raises(WorkflowError, match="'dedup@asu' appears twice"):
+        resolve_tasks(["dedup@asu", "dedup@asu"])

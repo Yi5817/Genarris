@@ -11,6 +11,8 @@ __author__ = ["Yi Yang", "Rithwik Tom"]
 __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
+import logging
+
 from ase.atoms import Atoms
 from ase.constraints import FixSymmetry
 from ase.filters import FrechetCellFilter
@@ -18,10 +20,13 @@ from ase.optimize import BFGS
 
 from gnrs.core.optimizer import GeometryOptimizerABC
 
+logger = logging.getLogger(__name__)
+
 
 class BFGSOptimizer(GeometryOptimizerABC):
     """
-    Limited-memory BFGS optimization using ASE's BFGS implementation.
+    BFGS optimization using ASE's BFGS implementation. ``LBFGSOptimizer``
+    subclasses it and changes only ``ase_optimizer``.
 
     Attributes:
         fmax: Maximum force tolerance for convergence criterion
@@ -32,9 +37,10 @@ class BFGSOptimizer(GeometryOptimizerABC):
         converged: Whether the optimization successfully converged
     """
 
+    ase_optimizer = BFGS
+
     def __init__(self, *args):
         super().__init__(*args)
-        self.opt_name = "bfgs"
         self.fmax = self.tsk_set.pop("fmax")
         self.steps = self.tsk_set.pop("steps")
         self.fix_sym = self.tsk_set.pop("fix_sym")
@@ -42,25 +48,24 @@ class BFGSOptimizer(GeometryOptimizerABC):
 
     def optimize(self, xtal: Atoms) -> None:
         """
-        Performs geometry optimization using BFGS algorithm.
+        Performs geometry optimization with ``ase_optimizer``.
 
         Args:
             xtal: ASE Atoms object
         """
         # Assign the calculator to the structure
-        xtal.calc = self.energy_calc
-        if self.fix_sym:
+        xtal.calc = self.energy_calc(xtal)
+        if self.fix_sym and xtal.pbc.all():
             xtal.set_constraint(FixSymmetry(xtal))
-        if self.cell_opt:
-            ecf = FrechetCellFilter(xtal)
-            dyn = BFGS(ecf, master=True, logfile="bfgs.log", **self.tsk_set)
-        else:
-            dyn = BFGS(xtal, master=True, logfile="bfgs.log", **self.tsk_set)
+        target = xtal
+        if self.cell_opt and xtal.pbc.all():
+            target = FrechetCellFilter(xtal)
+        # ASE opens the log file again at every step; write it only for debug
+        debug = logger.isEnabledFor(logging.DEBUG)
+        logfile = f"{self.opt_name}.log" if debug else None
+        dyn = self.ase_optimizer(target, master=True, logfile=logfile, **self.tsk_set)
 
-        try:
-            self.converged = dyn.run(fmax=self.fmax, steps=self.steps)
-        except:
-            self.converged = False
+        self.converged = dyn.run(fmax=self.fmax, steps=self.steps)
         # Remove the constraints
         if self.fix_sym:
             del xtal.constraints
@@ -70,10 +75,5 @@ class BFGSOptimizer(GeometryOptimizerABC):
         Update the optimizer with the new structure.
         """
         super().update(xtal)
-        try:
-            xtal.info[f"{self.opt_name}_{self.energy_method}"] = (
-                xtal.get_potential_energy()
-            )
-        except:
-            xtal.info[f"{self.opt_name}_{self.energy_method}"] = 0
+        xtal.info[f"{self.opt_name}_{self.energy_method}"] = xtal.get_potential_energy()
         xtal.info[self.opt_name] = "converged" if self.converged else "unconverged"

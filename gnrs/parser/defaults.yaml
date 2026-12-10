@@ -1,15 +1,21 @@
 # Default configuration values for Genarris.
 #
-# Options marked "required" must be provided by the user in their config file.
+# Every key a task reads is listed here. "required" keys must be set by the
+# user; "null" keys are optional and have no default. A key that is not listed
+# is an error, except in the sections marked "open", which forward extra keys
+# to a library.
 
 master:
-  name: required
+  name: null
   molecule_path: required
-  z: required
+  z: null
   log_level: info
+  debug_mode: false
 
-generation:
-  generation_type: crystal
+workflow:
+  tasks: required
+
+crystal_generation: &crystal_generation
   spg_distribution_type: standard
   stoichiometry: [1]
   num_structures_per_spg: required
@@ -20,42 +26,188 @@ generation:
   max_attempts_per_spg: 10000000
   max_attempts_per_volume: 10000
   tol: 0.1
+  symprec: 0.001
   lattice_norm_dev: 0.4
-  lattice_angle_std: 8
+  lattice_angle_std: 8.0
   natural_cutoff_mult: 1.1
-  seed: 42
+  seed: null
+
+# Genarris 3.x name of crystal_generation
+generation: *crystal_generation
+
+asu_generation:
+  stoichiometry: required
+  num_asus: required
+  sr_min: 0.75
+  sr_max: 1.3
+  max_attempts_per_asu: 100000
+  seed: null
 
 rigid_press:
+  struct_path: null
   natural_cutoff_mult: 1.1
   sr: 0.85
   maxiter: 400
   debug_flag: false
+  skip_bond_check: true
 
 symm_rigid_press:
+  struct_path: null
   method: BFGS
   sr: 0.85
   int_scale: 0.1
   natural_cutoff_mult: 1.1
   tol: 0.01
-  vol_tol: 10
   maxiter: 5000
   debug_flag: false
+  symprec: 0.001
+  batch_size: 0
+  skip_bond_check: true
 
-ap:
-  max_ap_workers: 8
+# open: extra keys go to ase.optimize.BFGS / LBFGS
+bfgs: &bfgs
+  struct_path: null
+  energy_method: null
+  fmax: required
+  steps: required
+  fix_sym: required
+  cell_opt: required
+  skip_bond_check: false
+  remove_unconverged: false
 
-dedup:
-  group_by_spg: true
+lbfgs: *bfgs
 
-aims:
-  mpi_launcher: mpirun
-  use_slurm: false
+# relaxation by the DFT code itself (native_aims); always submitted
+native:
+  struct_path: null
+  skip_bond_check: false
+
+uma:
+  model_name: uma-s-1p1
+  task_name: omc
   dft_mode: parallel
-
-vasp:
-  mpi_launcher: mpirun
-  use_slurm: false
-  dft_mode: parallel
+  max_workers_per_gpu: 1
+  energy_settings_path: null
 
 maceoff:
   model_size: large
+  dft_mode: parallel
+  max_workers_per_gpu: 1
+  energy_settings_path: null
+
+aimnet:
+  model: aimnet2
+  dft_mode: parallel
+  max_workers_per_gpu: 1
+  energy_settings_path: null
+
+# open: extra keys go to the ASE calculator
+aims:
+  command: required
+  species_dir: required
+  xc: null
+  dispersion: null
+  k_length: 25
+  energy_settings_path: null
+  num_cores: null
+  mpi_launcher: mpirun
+  dft_mode: parallel
+  use_slurm: false
+  submit: false
+
+# open: extra keys go to sbatch through submitit (e.g. account, mem, qos)
+slurm:
+  partition: null
+  nodes: 1
+  tasks_per_node: null
+  time: null
+  setup: null
+  job_array: false
+  max_running: null
+
+# open
+vasp:
+  command: required
+  xc: null
+  dispersion: null
+  potcar_functional: PBE_54_W_HASH
+  submit: false
+  energy_settings_path: null
+  num_cores: null
+  mpi_launcher: mpirun
+  dft_mode: parallel
+  use_slurm: false
+
+# open
+dftb:
+  command: required
+  sk_files: required
+  energy_settings_path: null
+  dft_mode: parallel
+
+dedup:
+  method: null
+  rmsd_tol: 0.5
+  stol: 0.5
+  ltol: 0.5
+  angle_tol: 10.0
+  energy_key: null
+  group_by_spg: true
+  group_by_asu: false
+
+acsf:
+  r_cut: required
+  g2_params: null
+  g3_params: null
+  g4_params: null
+  vector_pooling: null
+  pca: false
+  n_components: null
+
+ap:
+  feature_name: required
+  n_clusters: required
+  sample_fraction: 1.0
+  max_samples: null
+  group_by_asu: false
+  damping: 0.5
+  max_iter: 200
+  convergence_iter: 15
+  preference_range: quantile
+  max_sampling_attempts: 10
+  clusters_tol: 0.05
+  max_ap_attempts: 10
+  max_ap_workers: 8
+  debug_mode: false
+  ids_file: ids.dat
+  simmat_file: similarity_matrix.dat
+  feature_file: acsf.dat
+
+# open: extra keys go to sklearn.cluster.MiniBatchKMeans
+kmeans:
+  feature_name: required
+  n_clusters: required
+  sample_fraction: 1.0
+  group_by_asu: false
+  save_info: false
+
+center:
+  cluster_key: null
+  energy_key: null
+
+window:
+  cluster_key: null
+  energy_key: required
+  energy_window: required
+  max_structs: null
+  z: null
+
+score:
+  cluster_key: null
+  energy_key: required
+  fraction: 0.1
+
+experimental_structure:
+  path: required
+  method: pymatgen
+  settings: null

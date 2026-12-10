@@ -1,0 +1,23 @@
+# INCAR tags of a PBE single point (the OMC25 settings)
+GGA: PE
+ENCUT: 520
+PREC: Normal
+ALGO: Normal
+EDIFF: 1.0e-06
+NELM: 200
+NELMDL: -10
+ISMEAR: 0
+SIGMA: 0.1
+ISPIN: 1
+IBRION: -1
+ISIF: 0
+NSW: 0
+ADDGRID: true
+LREAL: false
+LASPH: true
+LMIXTAU: true
+LORBIT: 11
+LWAVE: false
+LAECHG: false
+LVTOT: false
+NCORE: 100
