@@ -1,5 +1,109 @@
 # Changelog
 
+## v4.0.0 (2026-12)
+
+### Highlights
+
+Genarris 4.0 adds structure prediction of multi-component molecular crystals
+(co-crystals, salts, solvates) through asymmetric-unit (ASU) generation. It
+also brings a symmetry-preserving rigid press with a GPU backend, config
+validation before a run starts, job submission for FHI-aims and VASP, and
+support for Python 3.11 to 3.14.
+
+### Added
+
+- **ASU generation** – new `asu_generation` task packs two molecules
+  (stoichiometry `[1, 1]`) into random asymmetric units with cgenarris 2.0.0.
+- **Crystals from ASUs** – `crystal_generation` after a pool of ASUs generates
+  crystals from each ASU as one rigid unit. `z` is then the number of ASUs per
+  cell.
+- **Multi-component `symm_rigid_press`** – every molecule of the ASU is pressed
+  as a rigid body. Molecules on special Wyckoff positions keep their site
+  symmetry. The optimizer uses an analytic gradient.
+- **GPU backend for `symm_rigid_press`** – `batch_size` above 0 optimizes
+  batches of crystals on a GPU with PyTorch.
+- **Bond check** – structures whose covalent bonds change during optimization
+  are removed (`skip_bond_check`). `remove_unconverged` drops unconverged
+  structures in `bfgs` and `lbfgs`.
+- **ASU deduplication** – `dedup` compares ASUs by RMSD with RDKit. The
+  similarity check is selected by `method`, including a CCDC packing-similarity
+  matcher (`method = ccdc`).
+- **Per-ASU pools** – `group_by_asu` on `dedup` and clustering treats the
+  crystals of each ASU as a separate pool.
+- **Clustering on a sample** – `sample_fraction` and `max_samples` fit `ap` and
+  `kmeans` on a random sample and assign every structure to a cluster. The
+  sample size is limited by free memory.
+- **Selection tasks** – `window` and `score` selection, with or without a
+  preceding clustering step.
+- **FHI-aims and VASP** – shipped settings selected by `xc` and `dispersion`,
+  VASP input sets from atomate2 (extra `gnrs[vasp]`), SLURM job submission with
+  `submit = True`, and relaxation by the code itself with `native_aims` and
+  `native_vasp`.
+- **Task labels** – a task can run more than once in a workflow as
+  `type@label`, each with its own config section.
+- **Command-line flags** – `--until`, `--from`, `--set`, `--status` and
+  `--example {crystal,cocrystal,cocrystal_mlip}`.
+- **`symprec` setting** for the space-group label of generated crystals and for
+  `symm_rigid_press`.
+- **Python 3.11 to 3.14** support.
+
+### Changed
+
+- **Task name** – `generation` is now `crystal_generation`. The old name still
+  works.
+- **Config validation** – the config is checked before the run starts: unknown
+  keys, missing required keys, missing files and task order are reported as
+  one-line errors. Config keys that no code reads are removed, and the
+  selection keys are renamed; see the configuration reference.
+- **Config parser** – inline comments, booleans and upper-case keys are read
+  correctly.
+- **Random seed** – `--seed` is the root seed of every task.
+- **Structure IDs** – IDs are derived from the structure content, so they no
+  longer repeat between runs.
+- **Restart** – a moved run directory can be restarted, a run directory is
+  locked against a second run, and `structures.json` is written atomically.
+- **Memory on rank 0** – pool I/O, `dedup`, checkpoint load, the PCA fit and
+  the GPU rigid press no longer hold the whole pool on rank 0. Messages above
+  2 GiB are supported.
+- **Logging and output** – warnings from all ranks are collected in
+  `Genarris.log`; errors and interrupts are reported once on stderr.
+- **DFTB+** – the method name `dftbp` is now `dftb`.
+- **Dependencies** – `rdkit`, `submitit` and `scikit-learn` are required; the
+  extra `uma` is renamed `fairchem`; the build needs `swig>=4.1,<4.5`. Minimum
+  Python is 3.11.
+- **cgenarris 2.0.0** – isotropic molecular orientations, corrected symmetry
+  checks and independent random streams per MPI rank. Structures for a given
+  seed differ from 3.x.
+- **AP clustering** – the `clusters_tol` default is 0.05, and a fit that did
+  not converge is rejected.
+
+### Fixed
+
+- A task that leaves no structures now stops the workflow with an error.
+- Structures whose energy calculation or optimization fails are dropped and
+  counted, not kept with an energy of 0 eV.
+- AP clustering failed on 16-character structure IDs.
+- Window selection called a method that did not exist.
+- GPU assignment across MPI ranks.
+- Volume estimation read the molecule on all ranks and used its own vdW radii.
+- Restart after a killed job: damaged checkpoint lines are skipped, every
+  energy task writes checkpoints, and a changed task list is refused unless
+  `--overwrite` is given.
+
+### Documentation
+
+- Banner, citation and docs refer to Genarris 4.
+- Every config key is documented; new page for `asu_generation`.
+- Config templates through `gnrs --example`.
+- `uv` option for environment creation.
+
+### CI / Chores
+
+- Ruff replaces Black; pre-commit runs in CI.
+- CI tests Python 3.11 and 3.14.
+
+---
+
 ## v3.1.1 (2026-04)
 
 All changes in this release by [@Yi5817](https://github.com/Yi5817).
