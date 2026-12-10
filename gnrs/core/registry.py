@@ -388,12 +388,14 @@ def merge_settings(config: dict, spec: TaskSpec, section: str) -> dict:
     Settings of one section a task reads: ``[section]`` (defaults filled)
     updated by the instance section's flat keys that belong to it (keys of
     its table; for an open section also keys of no other table of the task)
-    and then by its nested dict there.
+    and then by its nested dict there. The instance section is the one named
+    after the task (``[dedup@asu]``, ``[bfgs_maceoff]``), unless that name is
+    itself a method section (``[dedup]``).
     """
-    override = {}
-    if spec.instance_id != spec.task_type:
-        override = config.get(spec.instance_id, {})
     tables = load_defaults()
+    override = {}
+    if spec.instance_id not in tables:
+        override = config.get(spec.instance_id, {})
     others = {k for s in spec.sections if s != section for k in tables.get(s, {})}
     flat = {
         k: v
