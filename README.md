@@ -33,6 +33,13 @@ python3 -m venv gnrs_env
 source gnrs_env/bin/activate
 ```
 
+Or with [uv](https://docs.astral.sh/uv/)
+
+```bash
+uv venv --seed --python 3.11 gnrs_env
+source gnrs_env/bin/activate
+```
+
 ### Install Build Dependencies
 
 Install build dependencies, PyTorch, and `mpi4py` with the correct MPI compiler **before** installing the package:

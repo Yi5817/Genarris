@@ -39,6 +39,15 @@ conda activate gnrs_env
 ```
 ````
 
+````{tab-item} uv
+```bash
+uv venv --seed --python 3.11 gnrs_env
+source gnrs_env/bin/activate
+```
+Any Python from 3.11 to 3.14 works. `--seed` installs `pip` into the
+environment, so the commands below work unchanged.
+````
+
 `````
 
 ## Install Build Dependencies
