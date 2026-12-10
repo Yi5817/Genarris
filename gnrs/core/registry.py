@@ -548,6 +548,12 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
                     f"{task_type} does not follow asu_generation. Put asu_generation "
                     f"before {task_type}."
                 )
+            stoic = merge_settings(config, spec, task_type)["stoichiometry"]
+            if len(stoic) != molecules:
+                raise WorkflowError(
+                    f"[{task_type}] stoichiometry needs one entry per molecule in "
+                    "[master] molecule_path, e.g. [1, 1]."
+                )
             keys = {"spg"} | ({"asu"} if kind == "asu" else set())
             kind = "crystal"
         elif kind is None:
