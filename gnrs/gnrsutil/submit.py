@@ -82,30 +82,42 @@ def run_submitted(
     """
     task_dir = Path(task_dir)
     jobs_file = task_dir / "jobs.pkl"
-    submitted = comm.bcast(jobs_file.exists() if comm.rank == 0 else None, root=0)
+    jobs = {}
+    if comm.rank == 0 and jobs_file.exists():
+        jobs = pickle.loads(jobs_file.read_bytes())
+    # Only the structures without a job are sent to rank 0 and submitted
+    known = comm.bcast(set(jobs), root=0)
+    pool = comm.gather(
+        {name: xtal for name, xtal in structs.items() if name not in known}, root=0
+    )
     message = None
-    if not submitted:
-        pool = comm.gather(structs, root=0)
-        if comm.rank == 0:
-            pool = {name: xtal for part in pool for name, xtal in part.items()}
-            folders = [str(task_dir / name) for name in pool]
-            for xtal, folder in zip(pool.values(), folders):
-                shutil.rmtree(folder, ignore_errors=True)
-                write_inputs(xtal, folder)
-            executor = make_executor(task_dir / "slurm", slurm, cluster)
-            # The job imports only submitit: no MPI starts before the DFT command
-            run = submitit.helpers.CommandFunction(["bash", "-c"])
-            scripts = [f"cd {shlex.quote(f)} && {command}" for f in folders]
+    if comm.rank == 0:
+        pool = {name: xtal for part in pool for name, xtal in part.items()}
+    if comm.rank == 0 and pool:
+        folders = [str(task_dir / name) for name in pool]
+        for xtal, folder in zip(pool.values(), folders):
+            shutil.rmtree(folder, ignore_errors=True)
+            write_inputs(xtal, folder)
+        executor = make_executor(task_dir / "slurm", slurm, cluster)
+        # The job imports only submitit: no MPI starts before the DFT command
+        run = submitit.helpers.CommandFunction(["bash", "-c"])
+        scripts = [f"cd {shlex.quote(f)} && {command}" for f in folders]
+        try:
             if slurm.get("job_array"):
                 # One sbatch call; the cluster limits the size of an array
-                jobs = executor.map_array(run, scripts)
+                jobs.update(zip(pool, executor.map_array(run, scripts)))
             else:
                 # One sbatch call per structure
-                jobs = [executor.submit(run, script) for script in scripts]
-            jobs_file.write_bytes(pickle.dumps(dict(zip(pool, jobs))))
-            message = f"Submitted {len(jobs)} jobs, first job id {jobs[0].job_id}."
+                for name, script in zip(pool, scripts):
+                    jobs[name] = executor.submit(run, script)
+        finally:
+            # A failed sbatch call must not lose the jobs already submitted:
+            # the next run submits only the structures without a job
+            if jobs:
+                jobs_file.write_bytes(pickle.dumps(jobs))
+        first = jobs[next(iter(pool))].job_id
+        message = f"Submitted {len(pool)} jobs, first job id {first}."
     elif comm.rank == 0:
-        jobs = pickle.loads(jobs_file.read_bytes())
         running = sum(not job.done() for job in jobs.values())
         if running:
             message = f"{running} of {len(jobs)} jobs have not ended."
@@ -129,5 +141,5 @@ def run_submitted(
         )
     # No result at all: the next run submits again, e.g. with a fixed command
     if comm.allreduce(len(results)) == 0 and comm.rank == 0:
-        jobs_file.unlink()
+        jobs_file.unlink(missing_ok=True)
     return results
