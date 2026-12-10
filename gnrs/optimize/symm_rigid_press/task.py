@@ -14,9 +14,11 @@ __group__ = "https://www.noamarom.com/"
 import logging
 from collections.abc import Callable, Collection
 
+import numpy as np
 import torch
 from ase import Atoms
 from ase.io import read
+from mpi4py import MPI
 
 import gnrs.output as gout
 from gnrs.core.optimizer import GeometryOptimizerABC
@@ -63,7 +65,9 @@ class SYMM_RIGID_PRESSOptimizer(GeometryOptimizerABC):
         self.symprec = self.tsk_set["symprec"]
         self.mol_path = self.tsk_set["mol_path"]
         self.stoichiometry = self.tsk_set["stoichiometry"]
-        self.cutoff_matrix = self.tsk_set["cutoff_matrix"]
+        self.mols = [read(path, parallel=False) for path in self.mol_path]
+        # float64 here: RigidPressSymm then shares it and makes no copy per crystal
+        self.cutoff_matrix = np.asarray(self.tsk_set["cutoff_matrix"], dtype=float)
         self.batch_size = self.tsk_set["batch_size"]
         if self.batch_size and not torch.cuda.is_available():
             raise ValueError("symm_rigid_press: batch_size > 0 needs a GPU on rank 0")
@@ -77,10 +81,9 @@ class SYMM_RIGID_PRESSOptimizer(GeometryOptimizerABC):
         """
         Analyse the symmetry of a crystal and set up its energy.
         """
-        mols = [read(path, parallel=False) for path in self.mol_path]
         return RigidPressSymm(
             xtal,
-            mols,
+            self.mols,
             self.cutoff_matrix,
             stoic=self.stoichiometry,
             symprec=self.symprec,
@@ -111,34 +114,43 @@ class SYMM_RIGID_PRESSOptimizer(GeometryOptimizerABC):
     ) -> None:
         """
         Optimize the structures of this rank. With batch_size > 0, rank 0
-        collects the structures of all ranks and optimizes them in one torch
-        batch on its GPU.
+        collects the structures of all ranks, one slice of the pool at a
+        time, and optimizes each slice in torch batches on its GPU.
         """
         if not self.batch_size:
             super().run_batch(structs, on_structure_done, done)
             return
-        todo = {name: xtal for name, xtal in structs.items() if name not in done}
-        initial = {name: xtal.copy() for name, xtal in todo.items()}
-        parts = self.comm.gather(todo, root=0)
-        if self.is_master:
-            pool = {name: xtal for part in parts for name, xtal in part.items()}
-            self.optimize_batch(pool)
-            parts = [
-                {name: pool[name] for name in part if name in pool} for part in parts
-            ]
-        mine = self.comm.scatter(parts, root=0)
-        for name in todo.keys() - mine.keys():
-            del structs[name]
-        for name, xtal in mine.items():
-            structs[name] = xtal
-            if not self.skip_bond_check:
-                # Every rank checks its own structures: the check is slow
-                xtal.info[f"{self.opt_name}_bonds_intact"] = (
-                    check_no_changes_in_covalent_matrix(initial[name], xtal)
-                )
-            if on_structure_done is not None:
-                on_structure_done(name, xtal)
-        n_failed = self.comm.allreduce(len(todo) - len(mine))
+        todo = [name for name in structs if name not in done]
+        # About 10 batches per slice: rank 0 never holds the whole pool, and
+        # the results of a slice are checkpointed before the next one starts
+        step = -(-10 * self.batch_size // self.comm.size)
+        n_slices = self.comm.allreduce(-(-len(todo) // step), op=MPI.MAX)
+        n_failed = 0
+        for i in range(n_slices):
+            names = todo[i * step : (i + 1) * step]
+            parts = self.comm.gather({n: structs[n] for n in names}, root=0)
+            if self.is_master:
+                pool = {name: xtal for part in parts for name, xtal in part.items()}
+                self.optimize_batch(pool)
+                parts = [
+                    {name: pool[name] for name in part if name in pool}
+                    for part in parts
+                ]
+            mine = self.comm.scatter(parts, root=0)
+            for name in names:
+                if name not in mine:
+                    del structs[name]
+                    n_failed += 1
+                    continue
+                initial, structs[name] = structs[name], mine[name]
+                if not self.skip_bond_check:
+                    # Every rank checks its own structures: the check is slow
+                    mine[name].info[f"{self.opt_name}_bonds_intact"] = (
+                        check_no_changes_in_covalent_matrix(initial, mine[name])
+                    )
+                if on_structure_done is not None:
+                    on_structure_done(name, mine[name])
+        n_failed = self.comm.allreduce(n_failed)
         if n_failed:
             gout.warning(
                 f"{n_failed} structure(s) failed optimization and were "

@@ -14,6 +14,7 @@ __group__ = "https://www.noamarom.com/"
 import importlib
 import logging
 import os
+import zlib
 
 import numpy as np
 from mpi4py import MPI
@@ -26,6 +27,9 @@ import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
 
 logger = logging.getLogger(__name__)
+
+# Largest sample the PCA model is fitted on
+PCA_MAX_SAMPLES = 50_000
 
 
 class DescriptorEvaluationTask(TaskABC):
@@ -141,10 +145,19 @@ class DescriptorEvaluationTask(TaskABC):
     def _pca_compression(self) -> None:
         """
         Standardize the descriptor and compress it with PCA. Rank 0 fits the
-        model on the gathered descriptors; every rank applies it. Collective.
+        model on the descriptors of at most about ``PCA_MAX_SAMPLES``
+        structures, so its memory does not grow with the pool; every rank
+        applies the model. Collective.
         """
         logger.info("Performing PCA compression")
-        local = [xtal.info[self.task_name][0] for xtal in self.structs.values()]
+        n_structs = self.comm.allreduce(len(self.structs))
+        # The name decides the sample: the same for any number of ranks
+        limit = PCA_MAX_SAMPLES / max(n_structs, 1) * 2**32
+        local = [
+            xtal.info[self.task_name][0]
+            for name, xtal in self.structs.items()
+            if zlib.crc32(name.encode()) < limit
+        ]
         gathered = self.comm.gather(local, root=0)
 
         model = None

@@ -267,7 +267,7 @@ class DistributedStructs:
             return 0
 
         # Each rank reads its share of the files
-        restored, problems = [], []
+        restored, problems = {}, []
         for idx in range(gp.rank, len(checkpoints), gp.size):
             checkpoint = checkpoints[idx]
             try:
@@ -277,61 +277,59 @@ class DistributedStructs:
                 continue
             if n_bad:
                 problems.append(f"{checkpoint}: {n_bad} damaged line(s) skipped")
-            restored.extend(structs.items())
+            restored.update(structs)
 
-        restored = gp.comm.gather(restored, root=0)
         problems = gp.comm.gather(problems, root=0)
-        current = gp.comm.gather(self.structs or {}, root=0)
-
-        chunks, done = None, None
         if gp.is_master:
             for problem in chain.from_iterable(problems):
                 gout.warning(
                     f"Checkpoint {problem}. The affected structures will be recomputed."
                 )
-            combined = {n: x for structs in current for n, x in structs.items()}
-            done = set()
-            for name, xtal in chain.from_iterable(restored):
-                if name in combined:
-                    combined[name] = xtal
-                    done.add(name)
-            logger.debug(f"Read {len(done)} structures from checkpoints")
-            chunks = self._balanced_chunks(combined, done, gp.size)
 
-        self.structs = gp.comm.scatter(chunks, root=0)
+        # Only names go to every rank; the structures stay where they are.
+        # The last rank that read a name keeps its checkpointed copy.
+        read_names = gp.comm.allgather(list(restored))
+        reader = {name: r for r, names in enumerate(read_names) for name in names}
+        current = self.structs or {}
+        found = gp.comm.allgather([name for name in current if name in reader])
+        done = set(chain.from_iterable(found))
+        logger.debug(f"Read {len(done)} structures from checkpoints")
+        remaining = {n: x for n, x in current.items() if n not in done}
+        finished = {
+            n: x for n, x in restored.items() if n in done and reader[n] == gp.rank
+        }
+        # Every rank gets an equal share of the remaining work, not just of
+        # the structures
+        self.structs = {**_deal(remaining), **_deal(finished)}
         # Restored structures are done and already on disk; only new results
         # get logged
-        done = gp.comm.bcast(done, root=0)
         self._done = done & set(self.structs)
         return len(done)
-
-    @staticmethod
-    def _balanced_chunks(structs: dict, done: set[str], size: int) -> list[dict]:
-        """
-        Split structures into one chunk per rank so that every rank gets an
-        equal share of the remaining work, not just of the structures.
-
-        Args:
-            structs: All structures.
-            done: Names of the structures that are already completed.
-            size: Number of ranks.
-
-        Returns:
-            One structure dictionary per rank.
-        """
-        remaining = [(n, x) for n, x in structs.items() if n not in done]
-        finished = [(n, x) for n, x in structs.items() if n in done]
-        return [dict(remaining[r::size] + finished[r::size]) for r in range(size)]
 
     def redistribute(self) -> None:
         """
         Redistribute structures such that all ranks have almost
         equal number of structures. Helpful for balancing load
-        across cores
+        across cores. Collective.
         """
-        allstructs = gp.comm.gather(self.structs, root=0)
-        chunks = None
-        if gp.is_master:
-            combined = {n: x for structs in allstructs for n, x in structs.items()}
-            chunks = self._balanced_chunks(combined, set(), gp.size)
-        self.structs = gp.comm.scatter(chunks, root=0)
+        self.structs = _deal(self.structs)
+
+
+def _deal(structs: dict) -> dict:
+    """
+    Deal the structures of all ranks round robin over the ranks, in pool
+    order. Every rank then has an almost equal number, and neighbours in the
+    pool (e.g. one space group) are on different ranks. The structures move
+    directly between the ranks, not through rank 0. Collective.
+
+    Args:
+        structs: Structures of this rank
+
+    Returns:
+        Structures of this rank after the deal
+    """
+    counts = gp.comm.allgather(len(structs))
+    parts = [{} for _ in range(gp.size)]
+    for i, (name, xtal) in enumerate(structs.items(), sum(counts[: gp.rank])):
+        parts[i % gp.size][name] = xtal
+    return {n: x for part in gp.comm.alltoall(parts) for n, x in part.items()}

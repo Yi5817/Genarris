@@ -233,10 +233,7 @@ class APCluster(ClusterABC):
         # Preference range: compute on rank 0 only, then broadcast to all.
         if self.is_master:
             if self.preference_range == "quantile":
-                self.preference_range = [
-                    float(np.quantile(self.sim_mat, 0.05)),
-                    float(np.quantile(self.sim_mat, 0.95)),
-                ]
+                self.preference_range = np.quantile(self.sim_mat, [0.05, 0.95]).tolist()
             elif self.preference_range == "mean-median":
                 self.preference_range = sorted(
                     [float(np.mean(self.sim_mat)), float(np.median(self.sim_mat))]

@@ -33,7 +33,7 @@ Check out the [`ACSF.__init__`](https://singroup.github.io/dscribe/latest/tutori
 : Pooling across atoms: `None` (per-atom), `mean`, `sum`, or `max`.
 
 `pca` : `bool` | default = `False`.
-: Apply PCA compression to the ACSF vector.
+: Apply PCA compression to the ACSF vector. For a pool above 50,000 structures, the PCA model is fitted on a random sample of about 50,000 structures and then applied to all.
 
 `n_components` : `float` | `int` | default = `None`.
 : Number of components to keep. Only used when `pca` is `True`.

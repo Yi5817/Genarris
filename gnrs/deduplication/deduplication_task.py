@@ -17,9 +17,8 @@ import os
 from mpi4py import MPI
 
 import gnrs.output as gout
-import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
-from gnrs.deduplication.dedup import dedup_group, group_structs
+from gnrs.deduplication.dedup import dedup
 from gnrs.deduplication.matchers import MATCHERS
 from gnrs.parallel.structs import DistributedStructs
 
@@ -100,37 +99,7 @@ class DuplicateRemovalTask(TaskABC):
         method = task_set.get("method") or ("pymatgen" if periodic else "rmsd")
         matcher = MATCHERS[method](task_set)
 
-        all_structs = gp.comm.gather(self.structs, root=0)
-
-        combined = {}
-        if gp.is_master:
-            for d in all_structs:
-                combined.update(d)
-            del all_structs
-
-        # Without keys the whole pool is one group
-        groups = {}
-        group_keys = []
-        if gp.is_master:
-            groups = group_structs(combined, keys)
-            group_keys = sorted(groups)
-            gout.emit(
-                f"Deduplicating {len(combined)} structures in "
-                f"{len(group_keys)} groups by {keys}"
-            )
-            del combined
-
-        group_keys = gp.comm.bcast(group_keys, root=0)
-
-        unique = {}
-        for group in group_keys:
-            pool = groups.pop(group, {}) if gp.is_master else {}
-            unique.update(dedup_group(pool, matcher, group, energy_key))
-
-        # Scatter deduplicated pool back across ranks
-        ds = DistributedStructs(unique)
-        ds.redistribute()
-        self.structs = ds.structs
+        self.structs = dedup(self.structs, matcher, keys, energy_key)
 
     def analyze(self) -> None:
         """

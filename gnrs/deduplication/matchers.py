@@ -26,7 +26,7 @@ from rdkit.Chem import rdDetermineBonds, rdMolAlign
 
 class Matcher(Protocol):
     """
-    What ``dedup_group`` needs from a similarity check.
+    What ``dedup`` needs from a similarity check.
     """
 
     def __init__(self, settings: dict) -> None: ...
