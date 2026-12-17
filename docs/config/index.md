@@ -150,6 +150,9 @@ Every task stores its result in the `info` dictionary of each structure, and
   - `acsf`
   - Descriptor vector. With `pca = True` only `acsf_pca` is kept. The
     clustering task removes the vector it used.
+* - `uma_emb`, `uma_emb_pca`
+  - `uma_emb`
+  - Descriptor vector, as for `acsf`.
 * - `ap`, `kmeans`
   - Clustering task
   - Cluster label, e.g. `12`; the cluster centre has `12_center`.

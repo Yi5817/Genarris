@@ -43,3 +43,50 @@ Check out the [`ACSF.__init__`](https://singroup.github.io/dscribe/latest/tutori
 ```{note}
 Check out the [scikit-learn PCA](https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html) for more details.
 ```
+
+---
+
+## `uma_emb`
+
+Embeddings of the [UMA](https://huggingface.co/facebook/UMA) model from Meta
+FAIR: the L = 0 embedding of every atom from the model backbone (128 values
+per atom for `uma-s-1p1`), pooled over the atoms. Requires GPU and the
+`fairchem` extra.
+
+```ini
+[uma_emb]
+model_name     = uma-s-1p1
+vector_pooling = stats
+```
+
+`model_name` : `str` | default = `uma-s-1p1`.
+: Pretrained model name. See [fairchem docs](https://fair-chem.github.io/quickstart/).
+
+`task_name` : `str` | default = `omc`.
+: The UMA task. See [fairchem docs](https://fair-chem.github.io/quickstart/#available-tasks).
+
+`inference_settings` : `str` | `dict` | default = `None`.
+: Speed and precision settings of fairchem. Either the name of a fairchem
+  preset (`multigpu`, `high-precision`, `batch`, `traineval`, `nitro`,
+  `default`) or the fields of a fairchem `InferenceSettings`, e.g.
+  `{'tf32': True, 'merge_mole': True}`. `None` uses `multigpu`.
+  `multigpu` is TF32 with merged MOLE experts and a compiled model: the
+  fastest for a pool of one composition, energies repeat to a few meV per
+  cell. `high-precision` is FP32. See the [fairchem docs](https://facebookresearch.github.io/fairchem/ase-calculator).
+
+`batch_size` : `int` | default = `16`.
+: Structures evaluated per forward pass on the GPU. Other ranks send their
+  structures to the GPU ranks in batches of this size. A batch that does not
+  fit in the GPU memory is split in two and retried.
+
+`max_workers_per_gpu` : `int` | default = `1`.
+: MPI ranks per node that share one GPU; the other ranks feed them structures.
+
+`vector_pooling` : `str` | default = `stats`.
+: Pooling across atoms: `stats`, `mean`, `sum` or `max`. `stats` joins four vectors: the mean and the standard deviation over all atoms, then the same two weighted by atomic number (512 values for `uma-s-1p1`).
+
+`pca` : `bool` | default = `False`.
+: Apply PCA compression to the pooled vector, as for `acsf`. The result is saved as `uma_emb_pca`.
+
+`n_components` : `float` | `int` | default = `None`.
+: Number of components to keep. Only used when `pca` is `True`.

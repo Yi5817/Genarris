@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from gnrs.core.registry import WorkflowError, check_workflow, merge_settings
+from gnrs.core.registry import (
+    WorkflowError,
+    check_workflow,
+    gpu_tasks,
+    merge_settings,
+)
 
 DATA = Path(__file__).parents[1] / "data"
 MOL1 = str(DATA / "BEDQAG_mol1.xyz")
@@ -194,3 +199,15 @@ def test_consumed_info_keys_must_be_written_before() -> None:
         sections={"dedup": {"energy_key": "uma"}},
     )
     check_workflow(cfg)
+
+
+def test_uma_emb_feeds_clustering_and_needs_a_gpu() -> None:
+    cfg = config(
+        ["crystal_generation", "uma_emb", "ap_center"],
+        sections={
+            "ap": {"feature_name": "uma_emb", "n_clusters": 2},
+            "center": {"cluster_key": "ap"},
+        },
+    )
+    specs, _, _ = check_workflow(cfg)
+    assert gpu_tasks(cfg, specs) == ["uma_emb"]

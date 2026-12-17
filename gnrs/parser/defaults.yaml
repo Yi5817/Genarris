@@ -166,6 +166,16 @@ acsf:
   pca: false
   n_components: null
 
+uma_emb:
+  model_name: uma-s-1p1
+  task_name: omc
+  inference_settings: null
+  batch_size: 16
+  max_workers_per_gpu: 1
+  vector_pooling: stats
+  pca: false
+  n_components: null
+
 ap:
   feature_name: required
   n_clusters: required

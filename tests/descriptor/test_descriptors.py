@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from ase import Atoms
 from ase.io import read
 from mpi4py import MPI
@@ -64,6 +65,44 @@ def test_acsf_vector_shape(pooling: str | None) -> None:
     n_atoms = len(read(mol_path, parallel=False))
     width = {"stats": 4 * n_features, "mean": n_features, None: n_atoms * n_features}
     assert xtal.info["acsf"].shape == (1, width[pooling])
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="uma_emb needs a GPU")
+def test_uma_emb_is_one_pooled_vector_independent_of_the_batch() -> None:
+    pytest.importorskip("fairchem.core")
+    from gnrs.descriptor.uma_emb import UMA_EMBDescriptor
+
+    settings = {
+        "model_name": "uma-s-1p1",
+        "task_name": "omc",
+        "batch_size": 4,
+        "max_workers_per_gpu": 1,
+        "vector_pooling": "stats",
+    }
+    desc = UMA_EMBDescriptor(COMM, settings)
+    xtal = read(ACSALA00 / "ACSALA00.cif", parallel=False)
+    pool = {}
+    for i in range(6):
+        pool[f"r{RANK}_s{i}"] = strained = xtal.copy()
+        strained.set_cell(xtal.cell * (1 + 0.03 * (i + RANK)), scale_atoms=True)
+    single = {name: strained.copy() for name, strained in pool.items()}
+
+    desc.run_batch(pool)
+    desc._batch_size = 1
+    desc.run_batch(single)
+
+    for name, strained in pool.items():
+        emb = strained.info["uma_emb"]
+        assert emb.shape == (1, 512)
+        assert emb.dtype == np.float64
+        assert np.isfinite(emb).all()
+        assert np.abs(emb - single[name].info["uma_emb"]).max() < 1e-3
+    first, second = list(pool.values())[:2]
+    assert np.abs(first.info["uma_emb"] - second.info["uma_emb"]).max() > 1e-2
+
+    desc.vector_pooling = "mean"
+    desc.run_batch(single)
+    assert all(x.info["uma_emb"].shape == (1, 128) for x in single.values())
 
 
 def test_standardize_scales_columns_over_all_ranks() -> None:

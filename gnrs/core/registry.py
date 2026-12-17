@@ -40,7 +40,7 @@ _CLUSTERERS = {"ap", "kmeans"}
 
 _SELECTORS = {"center", "window", "score"}
 
-_DESCRIPTORS = {"acsf"}
+_DESCRIPTORS = {"acsf", "uma_emb"}
 
 _LABEL = re.compile(r"[a-z0-9_]+")
 
@@ -313,7 +313,7 @@ _CONSUMES = {
     "score": ("cluster_key", "energy_key"),
 }
 
-_GPU_METHODS = {"uma", "maceoff", "aimnet"}
+_GPU_METHODS = {"uma", "maceoff", "aimnet", "uma_emb"}
 
 # [dedup] method -> pool kind it compares (classes: gnrs.deduplication.matchers)
 _DEDUP_METHODS = {"pymatgen": "crystal", "rmsd": "asu", "ccdc": "crystal"}

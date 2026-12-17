@@ -22,6 +22,7 @@ from sklearn.decomposition import PCA
 
 import gnrs.output as gout
 import gnrs.parallel as gp
+from gnrs.core.batch import BatchRunner
 from gnrs.core.task import TaskABC
 
 if TYPE_CHECKING:
@@ -128,23 +129,26 @@ class DescriptorEvaluationTask(TaskABC):
 
         desc = self.desc(self.comm, task_set)
 
-        failed = []
-        for _id, xtal in self.structs.items():
-            try:
-                desc.run(xtal)
-            except MemoryError:
-                logger.warning(f"Descriptor evaluation ran out of memory for {_id}")
-                if self.debug_mode:
-                    xtal.write(f"{_id}.in", parallel=False)
-                failed.append(_id)
-        for _id in failed:
-            del self.structs[_id]
-        n_failed = self.comm.allreduce(len(failed))
-        if n_failed:
-            gout.warning(
-                f"{n_failed} structure(s) ran out of memory in the descriptor "
-                "evaluation and were removed. Genarris.log lists them."
-            )
+        if isinstance(desc, BatchRunner):
+            desc.run_batch(self.structs)
+        else:
+            failed = []
+            for _id, xtal in self.structs.items():
+                try:
+                    desc.run(xtal)
+                except MemoryError:
+                    logger.warning(f"Descriptor evaluation ran out of memory for {_id}")
+                    if self.debug_mode:
+                        xtal.write(f"{_id}.in", parallel=False)
+                    failed.append(_id)
+            for _id in failed:
+                del self.structs[_id]
+            n_failed = self.comm.allreduce(len(failed))
+            if n_failed:
+                gout.warning(
+                    f"{n_failed} structure(s) ran out of memory in the descriptor "
+                    "evaluation and were removed. Genarris.log lists them."
+                )
 
         standardize(self.comm, self.structs, self.task_name)
 

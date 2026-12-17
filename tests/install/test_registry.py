@@ -21,6 +21,7 @@ def test_core_task_names_resolve() -> None:
         "symm_rigid_press",
         "dedup",
         "acsf",
+        "uma_emb",
         "ap_center",
         "kmeans_window",
     ]

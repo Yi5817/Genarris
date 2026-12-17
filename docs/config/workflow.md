@@ -39,6 +39,8 @@ tasks = ['crystal_generation', 'symm_rigid_press', 'dedup', 'maceoff', 'acsf', '
   - Single-point energy with `energy_method` Available: `maceoff`, `uma`, `aimnet`, `aims`, `vasp`, `dftb`.
 * - `acsf`
   - Atom-centered symmetry function descriptor evaluation.
+* - `uma_emb`
+  - UMA embedding descriptor evaluation (GPU).
 * - `ap_center`
   - Affinity Propagation clustering + center selection
 * - `ap_window`
