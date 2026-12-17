@@ -12,6 +12,7 @@ __email__ = "yiy5@andrew.cmu.edu"
 __group__ = "https://www.noamarom.com/"
 
 import logging
+import math
 from collections import defaultdict
 from logging.handlers import BufferingHandler
 from typing import TYPE_CHECKING
@@ -47,7 +48,8 @@ class GenarrisLogger:
                 logging.Formatter("%(asctime)s %(levelname)-8s %(name)s: %(message)s")
             )
         else:
-            self.handler = BufferingHandler(10_000)
+            # No capacity: a full buffer would drop its records before sync()
+            self.handler = BufferingHandler(math.inf)
             self.handler.setLevel(logging.WARNING)
         logging.getLogger().addHandler(self.handler)
         logging.captureWarnings(True)
