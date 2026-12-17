@@ -219,3 +219,21 @@ def test_unknown_key_of_a_dft_section_is_an_error() -> None:
         sections={"aims": {"command": "aims.x", "species_dir": ".", "dispertion": 1}},
     )
     assert "Did you mean dispersion?" in error(cfg)
+
+
+@pytest.mark.parametrize("spg", ["chiral", "csd", [2, 14]])
+def test_spg_distribution_names_and_lists_are_accepted(spg: object) -> None:
+    cfg = config(
+        ["crystal_generation"],
+        sections={"crystal_generation": {"spg_distribution_type": spg}},
+    )
+    check_workflow(cfg)
+
+
+@pytest.mark.parametrize("spg", ["custom", "chirall", [0, 14], []])
+def test_unknown_spg_distribution_is_an_error(spg: object) -> None:
+    cfg = config(
+        ["crystal_generation"],
+        sections={"crystal_generation": {"spg_distribution_type": spg}},
+    )
+    assert "spg_distribution_type" in error(cfg)

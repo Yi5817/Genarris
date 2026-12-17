@@ -312,6 +312,9 @@ _CONSUMES = {
 
 _GPU_METHODS = {"uma", "maceoff", "aimnet", "uma_emb"}
 
+# [crystal_generation] spg_distribution_type names that cgenarris knows
+_SPG_DISTRIBUTIONS = ("standard", "uniform", "chiral", "racemic", "csd")
+
 # [dedup] method -> pool kind it compares (classes: gnrs.deduplication.matchers)
 _DEDUP_METHODS = {"pymatgen": "crystal", "rmsd": "asu", "ccdc": "crystal"}
 
@@ -550,6 +553,17 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
                 raise WorkflowError(
                     f"[{task_type}] stoichiometry needs one entry per molecule in "
                     "[master] molecule_path, e.g. [1, 1]."
+                )
+            spg = merge_settings(config, spec, task_type)["spg_distribution_type"]
+            if isinstance(spg, list):
+                valid = all(isinstance(n, int) and 1 <= n <= 230 for n in spg) and spg
+            else:
+                valid = spg in _SPG_DISTRIBUTIONS
+            if not valid:
+                raise WorkflowError(
+                    f"[{task_type}] spg_distribution_type = {spg!r}: use "
+                    f"{', '.join(_SPG_DISTRIBUTIONS)}, or a list of space group "
+                    "numbers from 1 to 230, e.g. [2, 14]."
                 )
             keys = {"spg"} | ({"asu"} if kind == "asu" else set())
             kind = "crystal"

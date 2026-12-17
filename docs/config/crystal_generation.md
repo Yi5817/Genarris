@@ -65,8 +65,19 @@ lattice_angle_std       = 8
 : Maximum attempts per volume point.
 
 `spg_distribution_type` : `str` | `list[int]` | default = `standard`.
-: Space group distribution. `standard` uses all compatible with 230 space groups. A list
-  of integers (e.g. `[14, 19]`) restricts generation to those space groups only.
+: Which space groups are generated, out of those compatible with the molecule
+  and `z`, and how many structures each gets:
+
+  - `standard`: all compatible space groups. A space group gets
+    `num_structures_per_spg` divided by (general position multiplicity / `z`),
+    so space groups that need a special position get fewer structures.
+  - `uniform`: all compatible space groups, `num_structures_per_spg` each.
+  - `chiral`: only the 65 Sohncke space groups (no inversion, mirror or glide),
+    for an enantiopure molecule.
+  - `racemic`: only the other space groups.
+  - `csd`: only the ten most frequent space groups of the CSD:
+    14, 2, 19, 15, 3, 61, 62, 33, 9, 1.
+  - a list of space group numbers, e.g. `[14, 19]`: only these.
 
 `natural_cutoff_mult` : `float` | default = `1.1`.
 : Multiplier for covalent radii used to identify molecular bonds. Based on
