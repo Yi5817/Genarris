@@ -114,6 +114,8 @@ def run_submitted(
                 # One sbatch call per structure
                 for name, script in zip(pool, scripts, strict=True):
                     jobs[name] = executor.submit(run, script)
+                    # A killed run must find the jobs it has submitted
+                    jobs_file.write_bytes(pickle.dumps(jobs))
         finally:
             # A failed sbatch call must not lose the jobs already submitted:
             # the next run submits only the structures without a job
