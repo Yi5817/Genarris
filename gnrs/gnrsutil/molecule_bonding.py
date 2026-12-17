@@ -212,11 +212,11 @@ class MoleculeBonding:
         neighborList.update(atoms)
 
         # Construct bonding list indexed by atom in struct
-        bonding_list = [[] for x in range(len(atoms))]
+        # Filled per atom: np.array() makes a 2-D array when every atom has
+        # the same number of bonds
+        bonding_list = np.empty(len(atoms), dtype=object)
         for i in range(len(atoms)):
             bonding_list[i] = neighborList.get_neighbors(i)[0]
-
-        bonding_list = np.array(bonding_list, dtype=object)
         return bonding_list
 
     def _get_hydrogen_bond_idx(self):
