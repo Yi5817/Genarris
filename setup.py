@@ -4,6 +4,7 @@ import importlib
 import os
 
 from setuptools import Extension, setup
+from setuptools.command.build_py import build_py
 
 # Set location of MPI C compiler (mpicc) here:
 MPICC = os.environ.get("MPICC", "mpicc")
@@ -182,7 +183,20 @@ rigid_press = Extension(
     swig_opts=[f"-I{CGENARRIS_INCLUDE_DIR}"],
 )
 
+
+class BuildPy(build_py):
+    """
+    SWIG writes the Python modules of the extensions, so they must exist
+    before the Python files are collected.
+    """
+
+    def run(self) -> None:
+        self.run_command("build_ext")
+        super().run()
+
+
 setup(
     ext_modules=[pygenarris_mpi, rigid_press],
+    cmdclass={"build_py": BuildPy},
     zip_safe=False,
 )
