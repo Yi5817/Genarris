@@ -75,7 +75,7 @@ class CRYSTALGenerator(GeneratorABC):
         task_set = {
             "seed": self.seed,
             "z": self.config["master"]["z"],
-            "molecule_path": self.config["master"]["molecule_path"],
+            "molecule_path": self.gnrs_info["molecule_path"],
             **settings,
         }
 
