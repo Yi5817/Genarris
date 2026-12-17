@@ -60,3 +60,12 @@ def test_ini_boolean_states(tmp_path: Path, text: str, expected: object) -> None
 
     assert master["skip_bond_check"] == expected
     assert type(master["skip_bond_check"]) is type(expected)
+
+
+def test_ini_percent_sign_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "ui.conf"
+    path.write_text("[slurm]\noutput = job-%j.out\n")
+
+    assert (
+        UserSettingsParser(str(path)).load_config()["slurm"]["output"] == "job-%j.out"
+    )

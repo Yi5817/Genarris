@@ -108,7 +108,7 @@ class UserSettingsParser:
             Dictionary containing parsed settings
         """
         settings_dict: dict = {}
-        config = ConfigParser(inline_comment_prefixes=(";", "#"))
+        config = ConfigParser(interpolation=None, inline_comment_prefixes=(";", "#"))
         # Read config
         with open(self.config_path) as config_file:
             config.read_file(config_file)
