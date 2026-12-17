@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import ase.parallel
 import numpy as np
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.calculators.vasp import Vasp
@@ -26,6 +27,21 @@ from gnrs.gnrsutil.mpi_cmd import build_dft_command
 
 if TYPE_CHECKING:
     from ase import Atoms
+
+
+class SerialVasp(Vasp):
+    """
+    ASE reads the VASP output collectively under MPI (rank 0 reads and
+    broadcasts); here every rank reads the files of its own structure.
+    """
+
+    def calculate(self, *args, **kwargs) -> None:
+        world = ase.parallel.world
+        ase.parallel.world = ase.parallel.DummyMPI()
+        try:
+            super().calculate(*args, **kwargs)
+        finally:
+            ase.parallel.world = world
 
 
 class VASPEnergy(EnergyCalculatorABC):
@@ -46,7 +62,7 @@ class VASPEnergy(EnergyCalculatorABC):
         self.job_command = f"{build_dft_command(job_set, self.rank)} > vasp.out"
         self.calc = None
         if self.tsk_set.get("xc") is None:
-            self.calc = Vasp(command=command, **self.tsk_set["energy_settings"])
+            self.calc = SerialVasp(command=command, **self.tsk_set["energy_settings"])
 
     def write_inputs(self, xtal: Atoms, directory: str, relax: bool = False) -> None:
         """
