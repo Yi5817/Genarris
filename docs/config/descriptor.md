@@ -29,8 +29,8 @@ n_components = 0.98
 Check out the [`ACSF.__init__`](https://singroup.github.io/dscribe/latest/tutorials/descriptors/acsf.html#dscribe.descriptors.acsf.ACSF.__init__) for more details.
 ```
 
-`vector_pooling` : `str` | default = `None`.
-: Pooling across atoms: `None` (per-atom), `mean`, `sum`, or `max`.
+`vector_pooling` : `str` | default = `stats`.
+: Pooling across atoms: `stats`, `mean`, `sum`, `max`, or `None` (per-atom vectors of the asymmetric unit, the default before 4.1). `stats` joins four vectors: the mean and the standard deviation over all atoms, then the same two weighted by atomic number.
 
 `pca` : `bool` | default = `False`.
 : Apply PCA compression to the ACSF vector. For a pool above 50,000 structures, the PCA model is fitted on a random sample of about 50,000 structures and then applied to all.

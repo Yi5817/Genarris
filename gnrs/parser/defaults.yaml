@@ -160,7 +160,7 @@ acsf:
   g2_params: null
   g3_params: null
   g4_params: null
-  vector_pooling: null
+  vector_pooling: stats
   pca: false
   n_components: null
 

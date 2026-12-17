@@ -16,9 +16,41 @@ __group__ = "https://www.noamarom.com/"
 import abc
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     from ase import Atoms
     from mpi4py import MPI
+
+
+def pool_atoms(per_atom: np.ndarray, numbers: np.ndarray, method: str) -> np.ndarray:
+    """
+    Pool per-atom vectors into one vector per structure.
+
+    Args:
+        per_atom: Per-atom vectors, shape ``(n_atoms, n_features)``
+        numbers: Atomic numbers, the weights of ``stats``
+        method: ``mean``, ``sum``, ``max`` or ``stats`` (mean and standard
+            deviation over the atoms, then the same two weighted by atomic
+            number)
+
+    Returns:
+        One row, shape ``(1, n_features)``, or ``(1, 4 * n_features)`` for
+        ``stats``.
+    """
+    if method == "mean":
+        return per_atom.mean(axis=0, keepdims=True)
+    if method == "sum":
+        return per_atom.sum(axis=0, keepdims=True)
+    if method == "max":
+        return per_atom.max(axis=0, keepdims=True)
+    if method == "stats":
+        mean_w = np.average(per_atom, axis=0, weights=numbers)
+        std_w = np.sqrt(np.average((per_atom - mean_w) ** 2, axis=0, weights=numbers))
+        return np.concatenate(
+            [per_atom.mean(axis=0), per_atom.std(axis=0), mean_w, std_w]
+        ).reshape(1, -1)
+    raise ValueError(f"vector_pooling = {method!r}: use stats, mean, sum or max")
 
 
 class DescriptorABC(abc.ABC):

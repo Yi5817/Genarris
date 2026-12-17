@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from ase.io import read
 from dscribe.descriptors import ACSF
 
-from gnrs.core.descriptor import DescriptorABC
+from gnrs.core.descriptor import DescriptorABC, pool_atoms
 
 if TYPE_CHECKING:
     from ase import Atoms
@@ -80,9 +80,5 @@ class ACSFDescriptor(DescriptorABC):
         acsf_xtal = self.acsf.create(xtal, centers=None, n_jobs=1, verbose=False)
         if self.vector_pooling is None:
             xtal.info["acsf"] = acsf_xtal[: self.mol_len].reshape(1, -1)
-        elif self.vector_pooling == "mean":
-            xtal.info["acsf"] = acsf_xtal.mean(axis=0, keepdims=True)
-        elif self.vector_pooling == "sum":
-            xtal.info["acsf"] = acsf_xtal.sum(axis=0, keepdims=True)
-        elif self.vector_pooling == "max":
-            xtal.info["acsf"] = acsf_xtal.max(axis=0, keepdims=True)
+        else:
+            xtal.info["acsf"] = pool_atoms(acsf_xtal, xtal.numbers, self.vector_pooling)
