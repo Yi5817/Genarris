@@ -1,5 +1,7 @@
 # Descriptor
 
+Every descriptor is standardized after it is computed: each column is scaled to zero mean and unit variance over the whole pool, so clustering weighs all columns equally (new in 4.1).
+
 ## `acsf`
 
 Atom-Centered Symmetry Functions (ACSF) descriptor from [DScribe](https://singroup.github.io/dscribe/latest/tutorials/descriptors/acsf.html).

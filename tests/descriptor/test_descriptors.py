@@ -9,11 +9,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from ase import Atoms
 from ase.io import read
 from mpi4py import MPI
 
 from gnrs.core.descriptor import pool_atoms
 from gnrs.descriptor.acsf import ACSFDescriptor
+from gnrs.descriptor.descriptor_task import standardize
 
 COMM = MPI.COMM_WORLD
 RANK = COMM.Get_rank()
@@ -62,3 +64,18 @@ def test_acsf_vector_shape(pooling: str | None) -> None:
     n_atoms = len(read(mol_path, parallel=False))
     width = {"stats": 4 * n_features, "mean": n_features, None: n_atoms * n_features}
     assert xtal.info["acsf"].shape == (1, width[pooling])
+
+
+def test_standardize_scales_columns_over_all_ranks() -> None:
+    rng = np.random.default_rng(RANK)
+    # Columns: wide, narrow with a large offset, constant
+    rows = rng.normal(size=(5, 3)) * [100.0, 1e-3, 0.0] + [0.0, 50.0, 7.0]
+    structs = {f"r{RANK}_{i}": Atoms(info={"d": r[None]}) for i, r in enumerate(rows)}
+
+    standardize(COMM, structs, "d")
+
+    local = np.array([xtal.info["d"][0] for xtal in structs.values()])
+    pool = np.vstack(COMM.allgather(local))
+    assert local.shape == (5, 3)
+    assert np.allclose(pool.mean(axis=0), 0.0, atol=1e-9)
+    assert np.allclose(pool.std(axis=0), [1.0, 1.0, 0.0])

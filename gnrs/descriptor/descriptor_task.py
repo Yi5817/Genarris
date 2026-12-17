@@ -19,20 +19,39 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from sklearn.decomposition import PCA
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 import gnrs.output as gout
 import gnrs.parallel as gp
 from gnrs.core.task import TaskABC
 
 if TYPE_CHECKING:
+    from ase import Atoms
     from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 
 # Largest sample the PCA model is fitted on
 PCA_MAX_SAMPLES = 50_000
+
+
+def standardize(comm: MPI.Comm, structs: dict[str, Atoms], key: str) -> None:
+    """
+    Scale every column of the descriptor to zero mean and unit variance over
+    the whole pool; a constant column becomes zero. Collective.
+
+    Args:
+        comm: MPI communicator
+        structs: Structures of this rank
+        key: ``info`` key of the descriptor, one row per structure
+    """
+    rows = [xtal.info[key] for xtal in structs.values()]
+    n = max(comm.allreduce(len(rows)), 1)
+    mean = comm.allreduce(np.sum(rows, axis=0)) / n
+    var = comm.allreduce(np.sum([(row - mean) ** 2 for row in rows], axis=0)) / n
+    std = np.sqrt(var)
+    std = np.where(std <= 1e-10 * np.abs(mean), 1.0, std)
+    for xtal in structs.values():
+        xtal.info[key] = (xtal.info[key] - mean) / std
 
 
 class DescriptorEvaluationTask(TaskABC):
@@ -90,7 +109,8 @@ class DescriptorEvaluationTask(TaskABC):
 
         This method:
         1. Computes descriptors for all structures
-        2. Optionally performs PCA compression
+        2. Standardizes every column over the whole pool
+        3. Optionally performs PCA compression
 
         Args:
             task_set: Task settings dictionary
@@ -126,6 +146,8 @@ class DescriptorEvaluationTask(TaskABC):
                 "evaluation and were removed. Genarris.log lists them."
             )
 
+        standardize(self.comm, self.structs, self.task_name)
+
         # Perform PCA compression if requested
         if self.pca:
             self._pca_compression()
@@ -147,7 +169,7 @@ class DescriptorEvaluationTask(TaskABC):
 
     def _pca_compression(self) -> None:
         """
-        Standardize the descriptor and compress it with PCA. Rank 0 fits the
+        Compress the standardized descriptor with PCA. Rank 0 fits the
         model on the descriptors of at most about ``PCA_MAX_SAMPLES``
         structures, so its memory does not grow with the pool; every rank
         applies the model. Collective.
@@ -171,7 +193,7 @@ class DescriptorEvaluationTask(TaskABC):
             pca = PCA(
                 n_components=self.n_components, whiten=True, random_state=gp.base_seed
             )
-            model = make_pipeline(StandardScaler(), pca).fit(features)
+            model = pca.fit(features)
             explained_var = np.sum(pca.explained_variance_ratio_)
             logger.info(
                 f"PCA compression: {pca.n_components_} components explain "
