@@ -27,7 +27,7 @@ import gnrs.parallel as gp
 from gnrs.core.cluster import ClusterABC
 
 logger = logging.getLogger(__name__)
-IDS_DTYPE = "<U16"
+IDS_DTYPE = "<U64"
 
 
 class APCluster(ClusterABC):
@@ -127,10 +127,10 @@ class APCluster(ClusterABC):
             )
             n_samples, n_features = all_features.shape
 
-            ids_array = np.array(
-                [_id for sublist in all_ids if sublist is not None for _id in sublist],
-                dtype=IDS_DTYPE,
-            )
+            ids = [_id for sublist in all_ids if sublist is not None for _id in sublist]
+            ids_array = np.array(ids, dtype=IDS_DTYPE)
+            if ids_array.tolist() != ids:
+                raise ValueError("Structure names longer than 64 characters.")
 
             # Reuse cached files only if they were built from the same
             # structure pool: stale files from a previous run would key
