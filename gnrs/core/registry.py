@@ -282,9 +282,6 @@ def _import_class(module_path: str, class_name: str):
 
 # Sections that forward extra keys to a library; listed keys are still checked.
 OPEN_SECTIONS = (
-    "aims",
-    "vasp",
-    "dftb",
     "experimental_structure",
     "bfgs",
     "lbfgs",

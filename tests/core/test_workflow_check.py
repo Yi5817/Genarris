@@ -211,3 +211,11 @@ def test_uma_emb_feeds_clustering_and_needs_a_gpu() -> None:
     )
     specs, _, _ = check_workflow(cfg)
     assert gpu_tasks(cfg, specs) == ["uma_emb"]
+
+
+def test_unknown_key_of_a_dft_section_is_an_error() -> None:
+    cfg = config(
+        ["crystal_generation", "aims"],
+        sections={"aims": {"command": "aims.x", "species_dir": ".", "dispertion": 1}},
+    )
+    assert "Did you mean dispersion?" in error(cfg)

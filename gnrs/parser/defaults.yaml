@@ -103,7 +103,6 @@ aimnet:
   max_workers_per_gpu: 1
   energy_settings_path: null
 
-# open: extra keys go to the ASE calculator
 aims:
   command: required
   species_dir: required
@@ -127,7 +126,6 @@ slurm:
   job_array: false
   max_running: null
 
-# open
 vasp:
   command: required
   xc: null
@@ -140,7 +138,6 @@ vasp:
   dft_mode: parallel
   use_slurm: false
 
-# open
 dftb:
   command: required
   sk_files: required
