@@ -171,7 +171,9 @@ class Genarris:
                 ids = [spec.instance_id for spec in specs]
                 if self.from_task is not None and self.from_task not in ids:
                     raise WorkflowError(not_a_task("--from", self.from_task, ids))
-                gpu = gpu_tasks(config, specs)
+                # Tasks after --until do not run in this job
+                last = ids.index(self.until) + 1 if self.until else len(ids)
+                gpu = gpu_tasks(config, specs[:last])
                 # In the try: a wrong log_level is a config error
                 self.Genlogger.reset_loglevel(config["master"]["log_level"])
             except Exception as exc:
