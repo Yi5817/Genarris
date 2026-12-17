@@ -36,11 +36,13 @@ def test_energy_tasks_resolve_without_optional_calculators() -> None:
     when the task runs, so a core install can still parse such workflows.
     """
     names = ["maceoff", "uma", "aimnet", "aims", "vasp", "dftb", "bfgs_uma"]
+    # Other tests of the session may have imported a calculator already
+    before = set(sys.modules)
     specs = resolve_tasks(names)
     assert [spec.instance_id for spec in specs] == names
     calculators = [
         name
-        for name in sys.modules
+        for name in set(sys.modules) - before
         if name.startswith("gnrs.energy.") and name != "gnrs.energy.energy_task"
     ]
     assert not calculators, f"calculator modules imported too early: {calculators}"

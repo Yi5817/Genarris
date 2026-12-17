@@ -43,6 +43,8 @@ class BatchRunner:
 
     # What the batch does, for the warning about failed structures
     _batch_task: str
+    # Structures per ``_try_run_batch`` call
+    _batch_size: int = 1
 
     def _try_run(self, name: str, xtal: Atoms) -> bool:
         """
@@ -52,6 +54,16 @@ class BatchRunner:
             False if the calculation failed.
         """
         raise NotImplementedError
+
+    def _try_run_batch(self, items: list[tuple[str, Atoms]]) -> list[bool]:
+        """
+        Compute several structures in place; a calculator that evaluates a
+        batch in one call overrides this.
+
+        Returns:
+            Per structure, False if the calculation failed.
+        """
+        return [self._try_run(name, xtal) for name, xtal in items]
 
     def _result(self, xtal: Atoms) -> Any:
         """
@@ -88,13 +100,8 @@ class BatchRunner:
             failed = self._serial_batch(structs, on_structure_done, done)
         elif not self._use_worker_feeder:
             failed = []
-            for name, xtal in structs.items():
-                if name in done:
-                    continue
-                if not self._try_run(name, xtal):
-                    failed.append(name)
-                elif on_structure_done is not None:
-                    on_structure_done(name, xtal)
+            for batch in self._batches(structs, done):
+                failed += self._run_one_batch(batch, on_structure_done)
         elif self._gpu_mgr.is_worker:
             failed = self._worker_loop(structs, on_structure_done, done)
         else:
@@ -109,6 +116,35 @@ class BatchRunner:
                 "removed. Genarris.log lists them."
             )
         self.comm.Barrier()
+
+    def _batches(
+        self, structs: dict[str, Atoms], done: Collection[str]
+    ) -> list[list[tuple[str, Atoms]]]:
+        """
+        Split the structures not in ``done`` into batches of ``_batch_size``.
+        """
+        todo = [(n, x) for n, x in structs.items() if n not in done]
+        size = self._batch_size
+        return [todo[i : i + size] for i in range(0, len(todo), size)]
+
+    def _run_one_batch(
+        self,
+        batch: list[tuple[str, Atoms]],
+        on_structure_done: Callable[[str, Atoms], None] | None,
+    ) -> list[str]:
+        """
+        Compute one batch on this rank.
+
+        Returns:
+            Names of the structures whose calculation failed.
+        """
+        failed = []
+        for (name, xtal), ok in zip(batch, self._try_run_batch(batch), strict=True):
+            if not ok:
+                failed.append(name)
+            elif on_structure_done is not None:
+                on_structure_done(name, xtal)
+        return failed
 
     def _serial_batch(
         self,
@@ -130,12 +166,9 @@ class BatchRunner:
             flat = [(n, x) for rank_items in all_items for n, x in rank_items]
             logger.info("dft_mode=serial: rank 0 processing %d structures", len(flat))
             results = {}
-            for name, xtal in flat:
-                if not self._try_run(name, xtal):
-                    continue
-                results[name] = self._result(xtal)
-                if on_structure_done is not None:
-                    on_structure_done(name, xtal)
+            for batch in self._batches(dict(flat), ()):
+                bad = self._run_one_batch(batch, on_structure_done)
+                results.update((n, self._result(x)) for n, x in batch if n not in bad)
 
         results = self.comm.bcast(results, root=0)
 
@@ -158,20 +191,14 @@ class BatchRunner:
         """
         my_feeders = set(self._gpu_mgr.assigned_feeders())
 
-        local_queue: deque[tuple[str, Atoms]] = deque(
-            (name, xtal) for name, xtal in local_structs.items() if name not in done
-        )
+        local_queue = deque(self._batches(local_structs, done))
         failed = []
 
         while local_queue or my_feeders:
             served = self._drain_feeder_requests(my_feeders)
 
             if local_queue:
-                name, xtal = local_queue.popleft()
-                if not self._try_run(name, xtal):
-                    failed.append(name)
-                elif on_structure_done is not None:
-                    on_structure_done(name, xtal)
+                failed += self._run_one_batch(local_queue.popleft(), on_structure_done)
                 continue
 
             if my_feeders and not served:
@@ -231,10 +258,12 @@ class BatchRunner:
             return
 
         if tag == TAG_WORK_DATA:
-            name, xtal = data
             # None reports a failed calculation to the feeder
-            result = self._result(xtal) if self._try_run(name, xtal) else None
-            self.comm.send((name, result), dest=source, tag=TAG_WORK_RESULT)
+            results = [
+                self._result(xtal) if ok else None
+                for (_, xtal), ok in zip(data, self._try_run_batch(data), strict=True)
+            ]
+            self.comm.send(results, dest=source, tag=TAG_WORK_RESULT)
 
     def _feeder_loop(
         self,
@@ -251,17 +280,16 @@ class BatchRunner:
         worker = self._gpu_mgr.assigned_worker()
         failed = []
 
-        for name, xtal in local_structs.items():
-            if name in done:
-                continue
-            self.comm.send((name, xtal), dest=worker, tag=TAG_WORK_DATA)
-            _, result = self.comm.recv(source=worker, tag=TAG_WORK_RESULT)
-            if result is None:
-                failed.append(name)
-                continue
-            self._apply(xtal, result)
-            if on_structure_done is not None:
-                on_structure_done(name, xtal)
+        for batch in self._batches(local_structs, done):
+            self.comm.send(batch, dest=worker, tag=TAG_WORK_DATA)
+            results = self.comm.recv(source=worker, tag=TAG_WORK_RESULT)
+            for (name, xtal), result in zip(batch, results, strict=True):
+                if result is None:
+                    failed.append(name)
+                    continue
+                self._apply(xtal, result)
+                if on_structure_done is not None:
+                    on_structure_done(name, xtal)
 
         self.comm.send(None, dest=worker, tag=TAG_SHUTDOWN)
         return failed

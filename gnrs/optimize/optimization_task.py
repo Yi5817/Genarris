@@ -207,6 +207,7 @@ class GeometryOptimizationTask(TaskABC):
         dft_serial = False
         if self.energy_method is not None:
             self.energy_set["energy_settings"] = {}
+            self.energy_set["relax"] = True
             set_file = self.energy_set.get("energy_settings_path")
             if set_file is not None:
                 with open(set_file) as jfile:

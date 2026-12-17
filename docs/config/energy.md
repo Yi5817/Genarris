@@ -46,6 +46,25 @@ task_name   = omc
 `task_name` : `str` | default = `omc`.
 : The task specifies the level of theory/DFT calculations to emulate. See [fairchem docs](https://fair-chem.github.io/quickstart/#available-tasks).
 
+`inference_settings` : `str` | `dict` | default = `None`.
+: Speed and precision settings of fairchem. Either the name of a fairchem
+  preset (`multigpu`, `high-precision`, `batch`, `traineval`, `nitro`,
+  `default`) or the fields of a fairchem `InferenceSettings`, e.g.
+  `{'tf32': True, 'merge_mole': True}`. `None` uses `multigpu` for
+  single-point energies and the fairchem `default` for `bfgs_uma` and
+  `lbfgs_uma`; a value set here applies to all three.
+  `multigpu` is TF32 with merged MOLE experts and a compiled model: the
+  fastest for a pool of one composition, energies repeat to a few meV per
+  cell. `high-precision` is FP32. See the [fairchem docs](https://facebookresearch.github.io/fairchem/ase-calculator).
+
+`batch_size` : `int` | default = `0`.
+: Structures evaluated per forward pass on the GPU. `0` evaluates one
+  structure at a time. Other ranks send their structures to the GPU ranks in
+  batches of this size. Memory grows with the atoms in a batch (about 7 MB
+  per atom for a crystal); a batch that does not fit is split in two and
+  retried. Energies differ from `0` by a few meV per cell (TF32 rounding).
+  Not used by `bfgs_uma` and `lbfgs_uma`.
+
 `max_workers_per_gpu` : `int` | default = `1`.
 : MPI ranks per node that share one GPU; the other ranks feed them structures.
 

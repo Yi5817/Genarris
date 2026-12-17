@@ -85,6 +85,8 @@ native:
 uma:
   model_name: uma-s-1p1
   task_name: omc
+  inference_settings: null
+  batch_size: 0
   dft_mode: parallel
   max_workers_per_gpu: 1
   energy_settings_path: null
