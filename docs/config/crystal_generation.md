@@ -79,6 +79,17 @@ lattice_angle_std       = 8
     14, 2, 19, 15, 3, 61, 62, 33, 9, 1.
   - a list of space group numbers, e.g. `[14, 19]`: only these.
 
+`lattice` : `list[float]` | default = `None`.
+: Fixed unit cell `[a, b, c, alpha, beta, gamma]` in $\mathrm{\AA}$ and degrees,
+  e.g. `[7.4, 9.5, 6.9, 90, 110.3, 90]`. Every structure is generated in this
+  cell instead of a random one, and `ucv_mean`, `ucv_mult`, `ucv_std`,
+  `lattice_norm_dev` and `lattice_angle_std` are not used. Only space groups
+  whose crystal system fits the cell are generated: monoclinic space groups
+  (3-15) take $\alpha = \gamma = 90$ (unique axis b), trigonal and hexagonal
+  ones (143-194) take $a = b$, $\gamma = 120$. A space group listed in
+  `spg_distribution_type` that does not fit is an error; with a named
+  distribution the space groups that do not fit are skipped.
+
 `natural_cutoff_mult` : `float` | default = `1.1`.
 : Multiplier for covalent radii used to identify molecular bonds. Based on
   [`ase.neighborlist.natural_cutoffs`](https://docs.ase-lib.org/ase/neighborlist.html#ase.neighborlist.natural_cutoffs).

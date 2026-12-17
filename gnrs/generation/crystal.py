@@ -17,6 +17,7 @@ import time
 from typing import TYPE_CHECKING
 
 import numpy as np
+from ase.geometry import cellpar_to_cell
 
 import gnrs.output as gout
 import gnrs.parallel as gp
@@ -89,6 +90,15 @@ class CRYSTALGenerator(GeneratorABC):
         if isinstance(self.spg_distribution, list):
             task_set["spg_distribution_type"] = "custom"
 
+        # A fixed cell [a, b, c, alpha, beta, gamma] replaces the random lattices
+        self.cell = None
+        if task_set.get("lattice") is not None:
+            self.cell = cellpar_to_cell(task_set["lattice"])
+            volume = abs(np.linalg.det(self.cell))
+            if not volume > 0:
+                raise ValueError(f"lattice = {task_set['lattice']} is not a cell.")
+            task_set["ucv_mean"] = volume
+
         self.ucv_mean = task_set.pop("ucv_mean", None)
         self.ucv_std = task_set.pop("ucv_std", None)
         self.ucv_mult = task_set.pop("ucv_mult")
@@ -120,7 +130,8 @@ class CRYSTALGenerator(GeneratorABC):
         """
         ucv_mean = task_set["ucv_mean"]
         ucv_std = task_set["ucv_std"]
-        gout.emit(f"Predicted unit cell volume = {ucv_mean:.1f} A^3.")
+        source = "Predicted" if self.cell is None else "Fixed"
+        gout.emit(f"{source} unit cell volume = {ucv_mean:.1f} A^3.")
         gout.emit(
             f"Standard deviation of unit cell volume distribution = {ucv_std:.1f} A^3."
         )
@@ -192,7 +203,12 @@ class CRYSTALGenerator(GeneratorABC):
         norm_dev = task_set["lattice_norm_dev"]
         angle_std = task_set["lattice_angle_std"]
 
-        pg_mpi.mpi_generate_molecular_crystals_with_vdw_cutoff_matrix(
+        # All zeros: cgenarris draws random lattices
+        lattice = np.zeros((3, 3), dtype=np.float32)
+        if self.cell is not None:
+            lattice[:] = self.cell
+
+        error = pg_mpi.mpi_generate_molecular_crystals_with_vdw_cutoff_matrix(
             cutoff_matrix,
             num_structs,
             z,
@@ -206,8 +222,11 @@ class CRYSTALGenerator(GeneratorABC):
             norm_dev,
             angle_std,
             symprec,
+            lattice,
             self.comm,
         )
+        if error:
+            raise RuntimeError("cgenarris stopped with an error; see its message.")
 
         os.chdir(self.gnrs_info["work_dir"])
         gout.single_separator()

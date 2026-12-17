@@ -237,3 +237,18 @@ def test_unknown_spg_distribution_is_an_error(spg: object) -> None:
         sections={"crystal_generation": {"spg_distribution_type": spg}},
     )
     assert "spg_distribution_type" in error(cfg)
+
+
+def lattice_config(lattice: object, spg: object) -> dict:
+    section = {"lattice": lattice, "spg_distribution_type": spg}
+    return config(["crystal_generation"], sections={"crystal_generation": section})
+
+
+def test_fixed_lattice_must_fit_the_listed_space_groups() -> None:
+    monoclinic = [7.4, 9.5, 6.9, 90, 110.3, 90]
+    check_workflow(lattice_config(monoclinic, [2, 14]))
+    check_workflow(lattice_config([5, 5, 9, 90, 90, 120], [143, 194]))
+
+    assert "orthorhombic" in error(lattice_config(monoclinic, [14, 19]))
+    check_workflow(lattice_config(monoclinic, "standard"))
+    assert "give [a, b, c" in error(lattice_config([7.4, 9.5, 6.9], [14]))

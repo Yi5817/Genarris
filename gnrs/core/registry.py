@@ -7,8 +7,10 @@ LICENSE file in the root directory of this source tree.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import importlib
+import math
 import os
 import re
 from collections import Counter
@@ -518,6 +520,45 @@ def _check_files(config: dict, restart: bool) -> None:
             raise WorkflowError(f"[{section}] {key}: file not found: {path}{where}.")
 
 
+def _lattice_error(lattice: object, spg: object) -> str | None:
+    """
+    Why the fixed cell ``[a, b, c, alpha, beta, gamma]`` cannot hold the
+    space groups ``spg``; None if it can.
+    """
+    if not (
+        isinstance(lattice, list)
+        and len(lattice) == 6
+        and all(isinstance(v, (int, float)) and v > 0 for v in lattice)
+    ):
+        return "give [a, b, c, alpha, beta, gamma] in Angstrom and degrees."
+    if not isinstance(spg, list):
+        # cgenarris skips the space groups of a distribution that do not fit
+        return None
+    a, b, c, alpha, beta, gamma = lattice
+
+    def eq(x: float, y: float) -> bool:
+        return math.isclose(x, y, rel_tol=1e-3)
+
+    right = eq(alpha, 90) and eq(beta, 90) and eq(gamma, 90)
+    # Cell settings of cgenarris, by space group number
+    families = (
+        ("triclinic", True),
+        ("monoclinic (alpha = gamma = 90)", eq(alpha, 90) and eq(gamma, 90)),
+        ("orthorhombic (all angles 90)", right),
+        ("tetragonal (a = b, all angles 90)", right and eq(a, b)),
+        (
+            "trigonal or hexagonal (a = b, alpha = beta = 90, gamma = 120)",
+            eq(a, b) and eq(alpha, 90) and eq(beta, 90) and eq(gamma, 120),
+        ),
+        ("cubic (a = b = c, all angles 90)", right and eq(a, b) and eq(b, c)),
+    )
+    for number in spg:
+        name, fits = families[bisect.bisect_left((2, 15, 74, 142, 194), number)]
+        if not fits:
+            return f"space group {number} needs a {name} cell."
+    return None
+
+
 def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
     """
     Walk the task list with the pool kind and the info keys written so far
@@ -565,6 +606,10 @@ def _walk_pools(config: dict, specs: list[TaskSpec]) -> list[str]:
                     f"{', '.join(_SPG_DISTRIBUTIONS)}, or a list of space group "
                     "numbers from 1 to 230, e.g. [2, 14]."
                 )
+            lattice = merge_settings(config, spec, task_type).get("lattice")
+            error = None if lattice is None else _lattice_error(lattice, spg)
+            if error:
+                raise WorkflowError(f"[{task_type}] lattice = {lattice}: {error}")
             keys = {"spg"} | ({"asu"} if kind == "asu" else set())
             kind = "crystal"
         elif kind is None:

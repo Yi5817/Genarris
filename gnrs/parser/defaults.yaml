@@ -29,6 +29,7 @@ crystal_generation: &crystal_generation
   symprec: 0.001
   lattice_norm_dev: 0.4
   lattice_angle_std: 8.0
+  lattice: null
   natural_cutoff_mult: 1.1
   seed: null
 
